@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MATH 241 Practice</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="style.css?v=15">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">∫</span><div><h1>MATH 241 Practice</h1><p>Calculus III past exams from the UMD Math testbank</p></div></div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="practice">Practice</button>
+    <button class="tab" data-view="library">Exam library</button>
+    <button class="tab" data-view="missed">Missed</button>
+    <button class="tab" data-view="progress">Progress</button>
+  </nav>
+</header>
+
+<main>
+  <!-- PRACTICE -->
+  <section id="view-practice" class="view active">
+    <aside class="filters">
+      <select id="f-course" hidden></select>
+
+      <div class="mode">
+        <label class="lbl">Mode</label>
+        <div class="seg" id="f-mode">
+          <button data-mode="standard" class="on">Standard</button>
+          <button data-mode="adaptive">Adaptive</button>
+        </div>
+        <p class="hint" id="mode-hint"></p>
+      </div>
+
+      <div id="std-opts">
+        <label class="lbl">Order</label>
+        <select id="f-order">
+          <option value="random">Shuffled</option>
+          <option value="newest">Newest exams first</option>
+          <option value="oldest">Oldest exams first</option>
+          <option value="exam">By exam, question order</option>
+        </select>
+      </div>
+
+      <label class="lbl">Topics <button class="link" id="t-all">all</button> · <button class="link" id="t-none">none</button></label>
+      <div id="f-topics" class="topics"></div>
+
+      <label class="lbl">Exam type</label>
+      <div class="checks" id="f-type">
+        <label><input type="checkbox" value="Midterm" checked> Midterms</label>
+        <label><input type="checkbox" value="Final" checked> Finals</label>
+      </div>
+
+      <label class="lbl">Years <span id="yr-out"></span></label>
+      <div class="range"><input type="number" id="f-y0"> – <input type="number" id="f-y1"></div>
+
+      <label class="lbl">Answer source</label>
+      <div class="checks cats" id="f-cat">
+        <label><input type="checkbox" value="hh" checked> <span class="badge hh">Human work · human answer</span></label>
+        <label><input type="checkbox" value="ch" checked> <span class="badge ch">Claude work · human answer</span></label>
+        <label><input type="checkbox" value="cc" checked> <span class="badge cc">Claude work · Claude answer*</span></label>
+        <label><input type="checkbox" value="ha" checked> <span class="badge ha">Human answer only</span></label>
+        <label><input type="checkbox" value="none" checked> <span class="badge none">No solution yet</span></label>
+      </div>
+      <p class="hint">* Answer worked out by Claude and not checked against an official key. It may be wrong.</p>
+      <label class="checks" style="margin-top:10px"><input type="checkbox" id="f-text"> Only formatted (text) questions</label>
+      <p class="count" id="pool-count"></p>
+      <button class="btn primary focus-btn" id="b-focus" title="Full-screen shuffle (F)">⛶ Full-screen shuffle <span class="kbd">F</span></button>
+    </aside>
+
+    <div class="stage">
+      <div id="card" class="card"></div>
+      <div id="list-wrap">
+        <div class="list-head"><h3>Questions in this set</h3><span id="list-count"></span></div>
+        <div id="qlist" class="qlist"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LIBRARY -->
+  <section id="view-library" class="view">
+    <div class="lib-filters">
+      <input id="l-q" type="search" placeholder="Search course, instructor, semester…">
+      <select id="l-dept" hidden><option value="">All departments</option></select>
+      <select id="l-course" hidden><option value="">All courses</option></select>
+      <select id="l-type"><option value="">Any type</option><option>Midterm</option><option>Final</option></select>
+      <label class="checks"><input type="checkbox" id="l-sol"> Solutions only</label>
+      <span id="l-count" class="count"></span>
+    </div>
+    <table class="lib">
+      <thead><tr><th>Course</th><th>Term</th><th>Exam</th><th>Instructor</th><th>Files</th></tr></thead>
+      <tbody id="l-body"></tbody>
+    </table>
+    <button id="l-more" class="btn ghost">Show more</button>
+  </section>
+
+  <!-- PROGRESS -->
+  <section id="view-missed" class="view">
+    <div class="miss-head">
+      <label class="chk"><input type="checkbox" id="m-partly" checked> Include “Partly”</label>
+      <span class="hint" id="m-sum"></span>
+    </div>
+    <div id="missed"></div>
+  </section>
+  <section id="view-progress" class="view">
+    <div id="prog"></div>
+  </section>
+</main>
+
+<footer class="foot">Questions are cut from PDFs in the public <a href="https://www-math.umd.edu/testbank.html" target="_blank" rel="noopener">UMD Math Testbank</a>; topics are tagged automatically and can be wrong. Progress is saved in this browser only.</footer>
+
+<div id="zoom" class="zoom" hidden><img alt=""></div>
+<div class="focus-bar"><span class="focus-hint"><span class="kbd">S</span> solution · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> grade · <span class="kbd">Space</span>/<span class="kbd">→</span> next · <span class="kbd">Esc</span> exit</span><button class="btn" id="b-focus-exit">✕ Exit</button></div>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="data/data.js?v=15"></script>
+<script src="app.js?v=15"></script>
+</body>
+</html>
