@@ -5,6 +5,16 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const IMG = 'data/img/';
 const QBY = new Map(D.q.map(q => [q.id, q]));
+const SEMR = {'Winter':0, 'Spring':1, 'Summer I':2, 'Summer II':3, 'Fall':4};
+const recency = (a, b) => { const A = D.exams[a.e], B = D.exams[b.e];      // newest first
+  return ((B.y||0) - (A.y||0)) || ((SEMR[B.sem] ?? 0) - (SEMR[A.sem] ?? 0)) || ((B.t === 'Final') - (A.t === 'Final')) || ((B.num||0) - (A.num||0)) || (a.e - b.e) || (a.n - b.n); };
+const UNIT = new Map();   // id -> {u, k}
+for (const [c, info] of Object.entries(D.courses)) {
+  const by = new Map();
+  for (const q of D.q) if (q.c === c) { let u = info.topics.indexOf(q.tp[0]) + 1; if (u < 1) u = info.topics.length + 1; (by.get(u) || by.set(u, []).get(u)).push(q); }
+  for (const [u, L] of by) L.sort(recency).forEach((q, i) => UNIT.set(q.id, {u, k: i + 1}));
+}
+const num = q => { const x = UNIT.get(q.id); return x ? `${x.u}.${x.k}` : ''; };
 const examLabel = e => `${e.sem || ''} ${e.y || ''} ${e.t}${e.num ? ' ' + e.num : ''}`.trim();
 
 /* ---------- persistent state ---------- */
@@ -19,15 +29,17 @@ const lastGrade = id => { const g = S.grades[id]; return g && g.length ? g[g.len
 const topicStats = (c, t) => {
   let n = 0, sum = 0;
   for (const q of D.q) if (q.c === c && q.tp.includes(t) && S.grades[q.id]) for (const g of S.grades[q.id]) { n++; sum += g.s; }
-  return {n, acc: n ? sum / n : null, mastery: sig(theta(c, t))};
+  // shown mastery starts at 0% and grows with evidence; theta (the Elo skill) still drives adaptive picking
+  return {n, acc: n ? sum / n : null, mastery: n ? sig(theta(c, t)) * n / (n + 4) : 0};
 };
 
 /* ---------- UI state ---------- */
-const U = Object.assign({course: Object.keys(D.courses)[0], mode:'standard', order:'random', topics:null,
+if (S.ui && !S.ui.unitOrder) { S.ui.order = 'unit'; S.ui.unitOrder = 1; }   // one-time switch to the new default order
+const U = Object.assign({course: Object.keys(D.courses)[0], mode:'standard', order:'unit', topics:null,
   types:['Midterm','Final'], y0:null, y1:null, cats:['hh','ch','cc','ha','none'], textOnly:false}, S.ui);
 const CATS = {hh:'Human work · human answer', ch:'Claude work · human answer', cc:'Claude work · Claude answer*', ha:'Human answer only', none:'No solution yet'};
 const catOf = q => q.cat || 'none';
-let reviewing = false, pool = [], idx = 0, cur = null, showSol = false, why = '', listLimit = 120, showScan = false;
+let askGrade = false, showList = !!S.ui.showList, showViz = true, reviewing = false, pool = [], idx = 0, cur = null, showSol = false, why = '', listLimit = 120, showScan = false;
 
 /* ---------- Markdown + LaTeX rendering ---------- */
 function tex(src, display){
@@ -54,7 +66,7 @@ function md(src){
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => tex(math[+i][0].replace(/\u0001/g, '\\$'), math[+i][1])).replace(/\u0001/g, '$');
 }
 
-function persistUI(){ S.ui = {course:U.course, mode:U.mode, order:U.order, topics:U.topics, types:U.types, y0:U.y0, y1:U.y1, cats:U.cats, textOnly:U.textOnly, known:U.known}; save(); }
+function persistUI(){ S.ui = {course:U.course, mode:U.mode, order:U.order, topics:U.topics, types:U.types, y0:U.y0, y1:U.y1, cats:U.cats, textOnly:U.textOnly, known:U.known, showList, unitOrder:1}; save(); }
 
 /* ---------- filters ---------- */
 function courseQs(){ return D.q.filter(q => q.c === U.course); }
@@ -78,8 +90,9 @@ function seeded(arr, seed){ // stable shuffle per session
 let SEED = Math.floor(Math.random() * 1e5);
 function ordered(list){
   const k = q => D.exams[q.e];
-  if (U.order === 'newest') return list.slice().sort((a,b) => (k(b).y - k(a).y) || a.e - b.e || a.n - b.n);
-  if (U.order === 'oldest') return list.slice().sort((a,b) => (k(a).y - k(b).y) || a.e - b.e || a.n - b.n);
+  if (U.order === 'unit') return list.slice().sort((a,b) => (UNIT.get(a.id).u - UNIT.get(b.id).u) || (UNIT.get(a.id).k - UNIT.get(b.id).k));
+  if (U.order === 'newest') return list.slice().sort(recency);
+  if (U.order === 'oldest') return list.slice().sort((a,b) => recency(b, a));
   if (U.order === 'exam') return list.slice().sort((a,b) => (k(b).y - k(a).y) || a.e - b.e || a.n - b.n);
   return seeded(list, SEED);
 }
@@ -99,7 +112,7 @@ function renderFilters(){
   $('#f-topics').innerHTML = C.topics.map(t => {
     const st = topicStats(U.course, t);
     const bar = U.mode === 'adaptive' ? `<span class="bar" title="Mastery ${Math.round(st.mastery*100)}%"><i style="width:${Math.round(st.mastery*100)}%;background:${mcol(st.mastery)}"></i></span>` : '';
-    return `<label class="topic"><input type="checkbox" value="${esc(t)}" ${U.topics.includes(t)?'checked':''}><span>${esc(t)}</span><span class="n">${cnt(t)}</span>${bar}</label>`;
+    return `<label class="topic"><input type="checkbox" value="${esc(t)}" ${U.topics.includes(t)?'checked':''}><span><span class="unum sm">${C.topics.indexOf(t) + 1}</span>${esc(t)}</span><span class="n">${cnt(t)}</span>${bar}</label>`;
   }).join('');
   const ys = qs.map(q => D.exams[q.e].y).filter(Boolean);
   $('#f-y0').min = $('#f-y1').min = Math.min(...ys); $('#f-y0').max = $('#f-y1').max = Math.max(...ys);
@@ -112,10 +125,21 @@ function renderFilters(){
   $('#f-text').checked = !!U.textOnly; $('#f-order').value = U.order;
   document.querySelectorAll('#f-mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === U.mode));
   $('#std-opts').hidden = U.mode !== 'standard';
-  $('#list-wrap').hidden = U.mode !== 'standard';
+  $('#list-wrap').hidden = U.mode !== 'standard' || !showList;
+  $('#b-list').classList.toggle('on', showList); $('#b-list').hidden = U.mode !== 'standard';
+  const nt = U.topics.length, NT = C.topics.length;
+  $('#c-topics').textContent = nt === NT ? 'All topics' : nt === 0 ? 'No topics' : nt === 1 ? U.topics[0] : `${nt} of ${NT} topics`;
+  $('#c-topics').parentElement.classList.toggle('on', nt !== NT);
+  const nc = U.cats.length;
+  $('#c-cats').textContent = nc === 5 ? 'All answer types' : nc === 0 ? 'No answer types' : nc === 1 ? CATS[U.cats[0]].replace('*','') : `${nc} answer types`;
+  $('#c-cats').parentElement.classList.toggle('on', nc !== 5 || U.textOnly);
+  const ord = {unit:'By unit', random:'Shuffled', newest:'Newest first', oldest:'Oldest first', exam:'By exam'}[U.order];
+  $('#c-more').textContent = U.mode === 'adaptive' ? 'Adaptive' : ord + (U.types.length < 2 ? ' · ' + U.types[0] + 's' : '') + (U.y0 || U.y1 ? ` · ${U.y0 || '…'}–${U.y1 || '…'}` : '');
+  $('#c-more').parentElement.classList.toggle('on', U.mode === 'adaptive' || U.order !== 'unit' || U.types.length < 2 || !!(U.y0 || U.y1));
   $('#mode-hint').textContent = U.mode === 'adaptive'
     ? 'Picks questions from your weakest topics at a difficulty just above your level, and brings back ones you missed.'
     : 'Work through every question that matches your filters, in the order you choose.';
+  document.querySelectorAll('#f-cat label').forEach(l => l.querySelector('.n') && l.append(l.querySelector('.n')));
 }
 const mcol = m => m < .4 ? 'var(--bad)' : m < .65 ? 'var(--mid)' : 'var(--good)';
 
@@ -123,7 +147,7 @@ function rebuild(keepCur){
   reviewing = false;
   persistUI();
   const list = filtered();
-  $('#pool-count').textContent = `${list.length} question${list.length===1?'':'s'} match`;
+  $('#pool-count').textContent = `${list.length} question${list.length===1?'':'s'}`;
   if (U.mode === 'standard') {
     pool = ordered(list);
     idx = keepCur && cur ? Math.max(0, pool.findIndex(q => q.id === cur.id)) : 0;
@@ -132,7 +156,7 @@ function rebuild(keepCur){
     pool = list;
     if (!(keepCur && cur && pool.includes(cur))) pickAdaptive();
   }
-  showSol = false; listLimit = 120;
+  showSol = false; askGrade = false; listLimit = 120;
   renderCard(); renderList();
 }
 
@@ -186,69 +210,114 @@ function grade(s){
   else if (s === 0.5) S.srs[cur.id] = S.step + 9;
   else delete S.srs[cur.id];
   save();
-  if (U.mode === 'adaptive') { renderFilters(); next(); } else { renderCard(); renderList(); setTimeout(next, 250); }
+  if (U.mode === 'adaptive') renderFilters();
+  advance();
 }
 
+// Next asks how it went first; Skip (or grading) then moves on
 function next(){
-  showSol = false;
+  if (!cur) return;
+  if (!askGrade) { askGrade = true; renderCard(); const gp = $('#gp'); if (gp) gp.querySelector('button').focus({preventScroll: true}); return; }
+  advance();
+}
+function advance(){
+  askGrade = false; showSol = false;
   if (U.mode === 'adaptive') pickAdaptive();
   else if (pool.length) { idx = (idx + 1) % pool.length; cur = pool[idx]; }
   renderCard(); renderList(); window.scrollTo({top: 0, behavior: 'smooth'});
 }
 function prev(){
   if (U.mode !== 'standard' || !pool.length) return;
-  showSol = false; idx = (idx - 1 + pool.length) % pool.length; cur = pool[idx]; renderCard(); renderList();
+  showSol = false; askGrade = false; idx = (idx - 1 + pool.length) % pool.length; cur = pool[idx]; renderCard(); renderList();
 }
 
 /* ---------- rendering ---------- */
+const ICON = {
+  bulb: '<svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/></svg>',
+  cube: '<svg viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 12l8-4.5M12 12v9M12 12L4 7.5"/></svg>',
+  dots: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg>',
+  left: '<svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg>',
+  right: '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
+  x: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+};
+const SRC = {claude: 'Transcribed by Claude from the scan', p2tc: 'Pix2Text OCR, cleaned up by Claude', p2t: 'Pix2Text OCR (may have errors)'};
 function renderCard(){
   const el = $('#card');
-  if (!cur) { el.innerHTML = `<div class="empty">No questions match these filters. Try selecting more topics or widening the year range.</div>`; return; }
-  const e = D.exams[cur.e], g = lastGrade(cur.id);
-  const pdfLink = e.sol ? ` <a href="${esc(e.sol)}" target="_blank" rel="noopener">Official solution PDF ↗</a>` : '';
-  const offImgs = () => cur.an.map(i => `<img class="qimg" loading="lazy" src="${IMG+i}" alt="Official answer to question ${cur.n}">`).join('');
-  const cat = catOf(cur);
-  const head = `<h4><span class="badge ${cat}">${CATS[cat]}</span></h4>`;
-  const solBlock = !showSol ? ''
-    : cat === 'hh' ? `<div class="sol">${head}<p class="warn">Official UMD solution.</p>${offImgs()}</div>`
-    : cat === 'ch' ? `<div class="sol claude">${head}<p class="warn">The steps below were written by Claude. The final answer is the official UMD answer, shown underneath.</p><div class="qtext">${md(cur.cs)}</div><h4 style="margin-top:12px"><span class="badge hh">Official answer</span></h4>${offImgs()}</div>`
-    : cat === 'ha' ? `<div class="sol">${head}<p class="warn">Official UMD final answer. Worked steps haven't been written yet.</p>${offImgs()}</div>`
-    : cat === 'cc' ? `<div class="sol claude">${head}<p class="warn"><b>*</b> No official answer exists for this problem. Both the work and the answer were written by Claude and may contain mistakes.${pdfLink}</p><div class="qtext">${md(cur.cs)}</div></div>`
-    : `<div class="sol">${head}<p>No solution has been written for this problem yet. ${e.sol ? `<a href="${esc(e.sol)}" target="_blank" rel="noopener">Open the solution PDF ↗</a> and find problem ${cur.n} (page ${cur.pg ?? '?'} of the exam).` : 'No solution file was posted for this exam.'}</p></div>`;
-  const pos = U.mode === 'standard' ? `<span class="grade-lbl">${idx+1} / ${pool.length}</span>` : `<span class="grade-lbl">${S.step} answered overall</span>`;
+  if (!cur) { el.innerHTML = `<div class="empty">No questions match these filters. Try selecting more topics or answer types.</div>`; $('#solbox').innerHTML = ''; $('#progress').innerHTML = ''; renderSide(); return; }
+  const e = D.exams[cur.e], g = lastGrade(cur.id), cat = catOf(cur);
+  const scanToggle = cur.qt ? `<button id="m-scan">${showScan ? 'Show formatted text' : 'Show original scan'}</button>` : '';
   el.innerHTML = `
     ${why ? `<div class="why">${why}</div>` : ''}
-    <div class="meta">
-      <span class="pill red">${esc(cur.c)}</span>
-      <span class="pill">${esc(examLabel(e))}</span>
-      ${e.ins ? `<span class="pill">${esc(e.ins)}</span>` : ''}
-      <span class="pill">${cur.whole ? 'Page ' + cur.n : 'Problem ' + cur.n}</span>
-      ${cur.pts ? `<span class="pill">${cur.pts} pts</span>` : ''}
-      ${cur.tp.map(t => `<span class="pill t">${esc(t)}</span>`).join('')}
-      <span class="badge ${catOf(cur)}">${CATS[catOf(cur)]}</span>
-      ${cur.qflag ? `<span class="badge qflag" title="${esc(cur.qflag)}">* Questionable</span>` : ''}
+    <div class="qhead">
+      <span class="unum" title="Unit ${UNIT.get(cur.id).u}, question ${UNIT.get(cur.id).k} (newest first)">${num(cur)}</span>
+      <span class="where">${esc(examLabel(e))} · ${cur.whole ? 'Page ' + cur.n : 'Problem ' + cur.n}</span>
+      <span class="tchip">${esc(cur.tp[0])}</span>
+      ${cur.qflag ? `<span class="qflag" title="${esc(cur.qflag)}">* Questionable</span>` : ''}
+      <span class="grow"></span>
+      <span class="cat" title="Answer source"><span class="dot ${cat}"></span>${CATS[cat]}</span>
     </div>
-    ${cur.qt && !showScan ? `<div class="src">${cur.qsrc === 'claude' ? '<span class="badge claude">Transcribed by Claude from the scan</span>' : cur.qsrc === 'p2tc' ? '<span class="badge ocr">Pix2Text OCR, cleaned up by Claude</span>' : '<span class="badge ocr">Transcribed by Pix2Text (OCR), may have errors. Check the scan</span>'}<button class="link" id="b-scan">Show original scan</button></div><div class="qtext">${md(cur.qt)}</div>` : ''}
-    ${!cur.qt || showScan ? `${cur.qt ? `<div class="src"><button class="link" id="b-scan">Show formatted text</button></div>` : ''}${cur.im.map(i => `<img class="qimg" src="${IMG+i}" alt="Question ${cur.n} from ${esc(cur.c)} ${esc(examLabel(e))}">`).join('')}` : ''}
-    ${showSol && cur.qflag ? `<div class="qwarn"><b>* Questionable:</b> ${esc(cur.qflag)}</div>` : ''}${solBlock}
+    ${cur.qt && !showScan ? `<div class="qtext">${md(cur.qt)}</div>`
+      : cur.im.map(i => `<img class="qimg" src="${IMG+i}" alt="Question ${cur.n} from ${esc(examLabel(e))}">`).join('')}
     <div class="actions">
-      ${U.mode === 'standard' ? `<button class="btn" id="b-prev" title="Previous (←)">←</button>` : ''}
-      <button class="btn" id="b-sol">${showSol ? 'Hide' : 'Show'} solution <span class="kbd">S</span></button>
-      <a class="btn ghost" href="${esc(e.url)}" target="_blank" rel="noopener">Original PDF ↗</a>
-      <span class="spacer"></span>
-      <span class="grade-lbl">How did it go?</span>
-      <button class="btn b ${g===0?'on':''}" data-s="0">Missed <span class="kbd">1</span></button>
-      <button class="btn m ${g===0.5?'on':''}" data-s="0.5">Partly <span class="kbd">2</span></button>
-      <button class="btn g ${g===1?'on':''}" data-s="1">Got it <span class="kbd">3</span></button>
-      <button class="btn primary" id="b-next" title="Next (→)">Next →</button>
+      <button class="btn sol ${showSol?'on':''}" id="b-sol" title="Solution (S)">${ICON.bulb}${showSol ? 'Hide solution' : 'Solution'}</button>
+      ${cur.vz ? `<button class="btn vizb ${showViz?'on':''}" id="b-viz" title="Visualize (V)">${ICON.cube}Visualize</button>` : ''}
+      <div class="more"><button class="btn" id="b-more" aria-label="More options">${ICON.dots}</button>
+        <div class="menu" id="menu">
+          <a href="${esc(e.url)}" target="_blank" rel="noopener">Original exam PDF ↗</a>
+          ${e.sol ? `<a href="${esc(e.sol)}" target="_blank" rel="noopener">Official solution PDF ↗</a>` : ''}
+          ${scanToggle}
+          <div class="info">${[cur.pts ? cur.pts + ' pts' : '', e.ins, cur.tp.join(', '), cur.qt ? SRC[cur.qsrc] || '' : 'Shown as the original scan'].filter(Boolean).map(esc).join('<br>')}</div>
+        </div>
+      </div>
+      <span class="grow"></span>
+      ${U.mode === 'standard' ? `<button class="btn" id="b-prev" title="Previous (←)" aria-label="Previous">${ICON.left}</button>` : ''}
+      <button class="btn primary" id="b-next" title="Next (→)">Next ${ICON.right}</button>
     </div>
-    <div class="actions">${pos}</div>`;
+    ${askGrade ? `<div class="gp" id="gp"><b>How did it go?</b>
+      <button class="btn b" data-s="0">Missed <span class="kbd">1</span></button>
+      <button class="btn m" data-s="0.5">Partly <span class="kbd">2</span></button>
+      <button class="btn g" data-s="1">Got it <span class="kbd">3</span></button>
+      <button class="btn skip" id="b-skip">Skip <span class="kbd">0</span></button>
+      ${g !== null ? `<span class="last">Last time: ${g === 1 ? 'got it' : g === 0 ? 'missed' : 'partly'}</span>` : ''}</div>` : ''}`;
   el.querySelectorAll('[data-s]').forEach(b => b.onclick = () => grade(+b.dataset.s));
+  if ($('#b-skip')) $('#b-skip').onclick = advance;
   $('#b-next').onclick = next;
-  $('#b-sol').onclick = () => { showSol = !showSol; renderCard(); };
-  if ($('#b-scan')) $('#b-scan').onclick = () => { showScan = !showScan; renderCard(); };
+  $('#b-sol').onclick = () => { showSol = !showSol; renderCard(); if (showSol) $('#solbox').scrollIntoView({behavior: 'smooth', block: 'nearest'}); };
   if ($('#b-prev')) $('#b-prev').onclick = prev;
+  if ($('#b-viz')) $('#b-viz').onclick = () => { showViz = !showViz; renderCard(); };
+  $('#b-more').onclick = ev => { ev.stopPropagation(); $('#menu').classList.toggle('open'); };
+  if ($('#m-scan')) $('#m-scan').onclick = () => { showScan = !showScan; renderCard(); };
   el.querySelectorAll('.qimg').forEach(i => i.onclick = () => { $('#zoom img').src = i.src; $('#zoom').hidden = false; });
+  renderSolution(); renderSide();
+  $('#progress').innerHTML = U.mode === 'standard' && pool.length
+    ? `<span class="pb"><i style="width:${(idx+1)/pool.length*100}%"></i></span><span>${idx+1} / ${pool.length}</span>`
+    : `<span>${S.step} answered overall</span>`;
+}
+function renderSolution(){
+  const box = $('#solbox');
+  if (!showSol || !cur) { box.innerHTML = ''; return; }
+  const e = D.exams[cur.e], cat = catOf(cur);
+  const offImgs = () => cur.an.map(i => `<img class="qimg" loading="lazy" src="${IMG+i}" alt="Official answer to question ${cur.n}">`).join('');
+  const head = `<div class="sh"><span class="dot ${cat}"></span>Solution · ${CATS[cat]}</div>`;
+  box.innerHTML = `<div class="solcard">${head}
+    ${cur.qflag ? `<div class="qwarn"><b>* Questionable:</b> ${esc(cur.qflag)}</div>` : ''}
+    ${cat === 'hh' ? `<p class="warn">Official UMD solution.</p>${offImgs()}`
+    : cat === 'ch' ? `<p class="warn">Steps written by Claude. The official UMD answer is underneath.</p><div class="qtext">${md(cur.cs)}</div><div class="sh" style="margin-top:12px"><span class="dot hh"></span>Official answer</div>${offImgs()}`
+    : cat === 'ha' ? `<p class="warn">Official UMD final answer. Worked steps haven't been written yet.</p>${offImgs()}`
+    : cat === 'cc' ? `<p class="warn">* No official answer exists. Both the work and the answer were written by Claude and may contain mistakes.</p><div class="qtext">${md(cur.cs)}</div>`
+    : `<p>No solution has been written yet. ${e.sol ? `<a href="${esc(e.sol)}" target="_blank" rel="noopener">Open the solution PDF ↗</a> and find problem ${cur.n}.` : 'No solution file was posted for this exam.'}</p>`}
+  </div>`;
+  box.querySelectorAll('.qimg').forEach(i => i.onclick = () => { $('#zoom img').src = i.src; $('#zoom').hidden = false; });
+}
+let sideFor = null;
+function renderSide(){
+  const on = !!(cur && cur.vz && showViz);
+  $('#work').classList.toggle('with-viz', on);
+  if (!on) { $('#side').innerHTML = ''; sideFor = null; return; }
+  if (sideFor === cur.id && $('#viz')) return;     // already showing this one
+  sideFor = cur.id;
+  $('#side').innerHTML = `<div class="viz" id="viz"><div class="viz-top"><b>Visualization</b><button class="ib" id="viz-x" aria-label="Close visualization">${ICON.x}</button></div><p class="hint">Loading…</p></div>`;
+  renderViz(cur.id);
 }
 
 function renderList(){
@@ -257,10 +326,10 @@ function renderList(){
   const html = pool.slice(0, listLimit).map((q, i) => {
     const e = D.exams[q.e], g = lastGrade(q.id);
     const st = g === null ? '' : `<span class="st ${g===1?'g':g===0?'b':'m'}"></span>`;
-    return `<div class="qi ${cur && q.id===cur.id?'cur':''}" data-i="${i}">${st}<b>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}</b>${esc(q.tp.join(', '))}<span class="badge sm ${catOf(q)}">${CATS[catOf(q)]}</span>${q.qflag ? '<span class="badge sm qflag">* Questionable</span>' : ''}</div>`;
+    return `<div class="qi ${cur && q.id===cur.id?'cur':''}" data-i="${i}"><b><span class="dot ${catOf(q)}"></span><span class="unum sm">${num(q)}</span>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}${st}</b>${esc(q.tp.join(', '))}${q.qflag ? ' · <span class="qflag">* Questionable</span>' : ''}</div>`;
   }).join('') + (pool.length > listLimit ? `<button class="btn ghost" id="q-more">Show ${Math.min(120, pool.length-listLimit)} more</button>` : '');
   $('#qlist').innerHTML = html;
-  $('#qlist').querySelectorAll('.qi').forEach(d => d.onclick = () => { idx = +d.dataset.i; cur = pool[idx]; showSol = false; renderCard(); renderList(); window.scrollTo({top:0,behavior:'smooth'}); });
+  $('#qlist').querySelectorAll('.qi').forEach(d => d.onclick = () => { idx = +d.dataset.i; cur = pool[idx]; showSol = false; askGrade = false; renderCard(); renderList(); window.scrollTo({top:0,behavior:'smooth'}); });
   if ($('#q-more')) $('#q-more').onclick = () => { listLimit += 120; renderList(); };
 }
 
@@ -299,18 +368,90 @@ function initLibrary(){
 function renderProgress(){
   const cards = Object.entries(D.courses).map(([c, v]) => {
     const att = D.q.filter(q => q.c === c && S.grades[q.id]);
-    if (!att.length) return '';
+    if (!att.length) return '';   // nothing graded yet
     const all = att.flatMap(q => S.grades[q.id]);
     const acc = all.reduce((a, g) => a + g.s, 0) / all.length;
     return `<div class="pc"><h3>${c}</h3><div class="sub">${esc(v.name)} · ${att.length} questions tried · ${Math.round(acc*100)}% score</div>
       ${v.topics.map(t => { const st = topicStats(c, t); return `<div class="prow"><span>${esc(t)}</span>
         <span class="pbar"><i style="width:${Math.round(st.mastery*100)}%;background:${mcol(st.mastery)}"></i></span>
-        <span style="color:var(--mute)">${st.n ? Math.round(st.mastery*100) + '%' : '—'}</span></div>`; }).join('')}</div>`;
+        <span style="color:var(--mute)">${Math.round(st.mastery*100)}%</span></div>`; }).join('')}</div>`;
   }).join('');
   $('#prog').innerHTML = (cards ? `<div class="pgrid">${cards}</div>` : `<div class="empty">No questions graded yet. Mark questions “Got it / Partly / Missed” in Practice and your topic mastery shows up here.</div>`)
     + `<p style="text-align:center;margin-top:20px"><button class="btn ghost" id="reset">Reset all progress</button></p>
-       <p class="hint" style="text-align:center">Mastery is an Elo-style estimate per topic: it rises more when you get hard questions right and falls more when you miss easy ones.</p>`;
+       <p class="hint" style="text-align:center">Mastery starts at 0% and grows as you grade questions. It rises more when you get hard questions right and falls when you miss easy ones.</p>`;
   $('#reset').onclick = () => { if (confirm('Erase all grades and mastery for every course?')) { S.grades = {}; S.theta = {}; S.qd = {}; S.srs = {}; S.step = 0; save(); renderProgress(); renderFilters(); rebuild(); } };
+}
+
+/* ---------- MATLAB visualizations ---------- */
+const VZC = new Map();
+let plotlyP = null;
+function loadPlotly(){
+  if (window.Plotly) return Promise.resolve();
+  return plotlyP ||= new Promise((ok, bad) => { const s = document.createElement('script'); s.src = 'https://cdn.plot.ly/plotly-2.35.2.min.js'; s.onload = ok; s.onerror = bad; document.head.appendChild(s); });
+}
+async function renderViz(id){
+  const box = $('#viz'); if (!box) return;
+  try {
+    if (!VZC.has(id)) VZC.set(id, await fetch(`data/viz/${encodeURIComponent(id)}.json`).then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }));
+    const v = VZC.get(id);
+    if (!$('#viz') || !cur || cur.id !== id) return;          // moved on while loading
+    box.innerHTML = `<div class="viz-top"><b>Visualization</b><button class="ib" id="viz-x" aria-label="Close visualization">${ICON.x}</button></div>
+      ${v.plot ? `<div class="viz-plot" id="viz-plot"></div>${v.scale === false ? '<p class="viz-star">* Arrows show direction only, not true length.</p>' : ''}<p class="hint">Drag to rotate, scroll to zoom, double-click to reset.</p>`
+               : `<p class="warn">This one couldn't be drawn in the browser. Copy the code into MATLAB to see it.</p>`}
+      ${v.explain ? `<div class="viz-why"><b>How this connects to the problem:</b> ${md(v.explain).replace(/^<p>|<\/p>$/g, '')}</div>` : ''}
+      <div class="viz-actions"><button class="btn" id="viz-copy">Copy MATLAB code</button><button class="btn" id="viz-show">Show code</button>
+        <a class="btn" href="https://matlab.mathworks.com" target="_blank" rel="noopener">MATLAB Online ↗</a></div>
+      <pre class="viz-code" id="viz-code" hidden></pre>`;
+    $('#viz-code').textContent = v.code;
+    $('#viz-x').onclick = () => { showViz = false; renderCard(); };
+    $('#viz-copy').onclick = async () => { try { await navigator.clipboard.writeText(v.code); $('#viz-copy').textContent = 'Copied ✓'; } catch { $('#viz-code').hidden = false; $('#viz-show').textContent = 'Hide code'; } setTimeout(() => $('#viz-copy') && ($('#viz-copy').textContent = 'Copy MATLAB code'), 1600); };
+    $('#viz-show').onclick = () => { const c = $('#viz-code'); c.hidden = !c.hidden; $('#viz-show').textContent = c.hidden ? 'Show code' : 'Hide code'; };
+    if (v.plot) {
+      await loadPlotly();
+      if (!$('#viz-plot')) return;
+      const [data, lay] = themedPlot(v.plot);
+      Plotly.newPlot('viz-plot', data, lay, {responsive: true, displaylogo: false, modeBarButtonsToRemove: ['toImage', 'sendDataToCloud']});
+    }
+  } catch (err) {
+    if ($('#viz')) $('#viz').innerHTML = `<div class="viz-top"><b>Visualization</b></div><p class="warn">Couldn't load the visualization (${esc(String(err.message || err))}).</p>`;
+  }
+}
+// adapt a stored plot to the current light/dark theme
+function themedPlot(p){
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const ink = dark ? '#e6e6e3' : '#1d1d1b', grid = dark ? '#3a3a38' : '#e3e3df';
+  const fix = c => dark && typeof c === 'string' && /^rgb\(0, ?0, ?0\)$|^black$|^#000(000)?$/.test(c) ? ink : c;
+  const data = JSON.parse(JSON.stringify(p.data));
+  for (const t of data) {
+    if (t.line) t.line.color = fix(t.line.color);
+    if (t.marker) { t.marker.color = fix(t.marker.color); if (t.marker.line) t.marker.line.color = fix(t.marker.line.color); }
+    if (t.color) t.color = fix(t.color);
+  }
+  const lay = JSON.parse(JSON.stringify(p.layout));
+  Object.assign(lay, {autosize: true, paper_bgcolor: 'rgba(0,0,0,0)', plot_bgcolor: 'rgba(0,0,0,0)', font: {family: 'Inter, sans-serif', size: 12, color: ink}});
+  lay.legend = Object.assign({}, lay.legend, {font: {size: 11, color: ink}});
+  for (const k of Object.keys(lay)) {
+    if (/^scene\d*$/.test(k)) for (const ax of ['xaxis', 'yaxis', 'zaxis']) lay[k][ax] = Object.assign({}, lay[k][ax], {color: ink, gridcolor: grid, zerolinecolor: grid, backgroundcolor: 'rgba(0,0,0,0)'});
+    if (/^[xy]axis\d*$/.test(k)) Object.assign(lay[k], {color: ink, gridcolor: grid, zerolinecolor: dark ? '#666' : '#999'});
+    if (/^scene\d*$/.test(k) && lay[k].annotations) lay[k].annotations.forEach(a => a.font && (a.font.color = fix(a.font.color)));
+  }
+  (lay.annotations || []).forEach(a => { a.font = Object.assign({}, a.font, {color: fix(a.font && a.font.color) || ink}); });
+  if (lay.title && lay.title.font) lay.title.font.color = ink;
+  return [data, lay];
+}
+function renderVizTab(){
+  const qs = courseQs().filter(q => q.vz), topics = D.courses[U.course].topics.concat(['Other']);
+  const by = new Map(topics.map(t => [t, []]));
+  for (const q of qs.slice().sort((a,b) => UNIT.get(a.id).k - UNIT.get(b.id).k)) (by.get(q.tp[0]) || by.get('Other')).push(q);
+  const secs = topics.filter(t => by.get(t).length);
+  $('#vz-sum').textContent = `${qs.length} problem${qs.length===1?'':'s'} have a MATLAB visualization: an interactive 3D view here, plus code you can paste into MATLAB.`;
+  $('#vzlist').innerHTML = secs.map(t => { const L = by.get(t);
+    return `<div class="miss-sec"><h3><span><span class="unum">${topics.indexOf(t) + 1}</span>${esc(t)} <span class="n">${L.length}</span></span><button class="btn primary" data-t="${esc(t)}">Practice with visualizations</button></h3>
+      <div class="qlist">${L.map((q, i) => { const e = D.exams[q.e]; return `<div class="qi" data-t="${esc(t)}" data-i="${i}"><b><span class="dot ${catOf(q)}"></span><span class="unum sm">${num(q)}</span>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}</b>${esc(q.tp.join(', '))}</div>`; }).join('')}</div></div>`; }).join('')
+    || '<div class="empty">No visualizations yet.</div>';
+  const open = (t, i) => { showViz = true; practiceSet(by.get(t), i, t, 'visualization'); };
+  $('#vzlist').querySelectorAll('button[data-t]').forEach(b => b.onclick = () => open(b.dataset.t, 0));
+  $('#vzlist').querySelectorAll('.qi').forEach(d => d.onclick = () => open(d.dataset.t, +d.dataset.i));
 }
 
 /* ---------- missed questions, grouped by topic section ---------- */
@@ -318,28 +459,28 @@ let mPartly = true;
 function missedQs(){
   return courseQs().filter(q => { const g = lastGrade(q.id); return g === 0 || (mPartly && g === 0.5); });
 }
-function practiceSet(list, i, label){
+function practiceSet(list, i, label, kind = 'missed'){
   if (focusSaved) exitFocus();
   U.mode = 'standard'; renderFilters();
-  pool = list.slice(); idx = i; reviewing = true; cur = pool[idx]; showSol = false;
+  pool = list.slice(); idx = i; reviewing = true; cur = pool[idx]; showSol = false; askGrade = false;
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.view === 'practice'));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-practice'));
-  $('#pool-count').textContent = `Reviewing ${pool.length} missed question${pool.length===1?'':'s'}${label ? ' in ' + label : ''} (change a filter to go back)`;
+  $('#pool-count').textContent = `Reviewing ${pool.length} ${kind === 'missed' ? 'missed' : 'visualized'} question${pool.length===1?'':'s'}${label ? ' · ' + label : ''} (change a filter to go back)`;
   renderCard(); renderList(); window.scrollTo({top: 0});
 }
 function renderMissed(){
   const qs = missedQs(), topics = D.courses[U.course].topics.concat(['Other']);
   const by = new Map(topics.map(t => [t, []]));
-  for (const q of qs) (by.get(q.tp[0]) || by.get('Other')).push(q);
+  for (const q of qs.slice().sort((a,b) => UNIT.get(a.id).k - UNIT.get(b.id).k)) (by.get(q.tp[0]) || by.get('Other')).push(q);
   const nMiss = qs.filter(q => lastGrade(q.id) === 0).length;
   $('#m-sum').textContent = qs.length ? `${qs.length} question${qs.length===1?'':'s'}: ${nMiss} missed${mPartly ? `, ${qs.length - nMiss} partly` : ''}. Grouped by each question's main topic; your latest grade counts.` : '';
   const secs = topics.filter(t => by.get(t).length).sort((a, b) => by.get(b).length - by.get(a).length);
   $('#missed').innerHTML = secs.length ? secs.map(t => {
     const L = by.get(t);
-    return `<div class="miss-sec"><h3><span>${esc(t)} <span class="n">${L.length} question${L.length===1?'':'s'}</span></span>
+    return `<div class="miss-sec"><h3><span><span class="unum">${topics.indexOf(t) + 1}</span>${esc(t)} <span class="n">${L.length} question${L.length===1?'':'s'}</span></span>
       <button class="btn primary" data-t="${esc(t)}">Practice this section</button></h3>
       <div class="qlist">${L.map((q, i) => { const e = D.exams[q.e], g = lastGrade(q.id);
-        return `<div class="qi" data-t="${esc(t)}" data-i="${i}"><span class="st ${g===0?'b':'m'}"></span><b>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}</b>${esc(q.tp.join(', '))}<span class="badge sm ${catOf(q)}">${CATS[catOf(q)]}</span></div>`; }).join('')}</div></div>`;
+        return `<div class="qi" data-t="${esc(t)}" data-i="${i}"><b><span class="dot ${catOf(q)}"></span><span class="unum sm">${num(q)}</span>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}<span class="st ${g===0?'b':'m'}"></span></b>${esc(q.tp.join(', '))}</div>`; }).join('')}</div></div>`;
   }).join('') : `<div class="empty">Nothing missed yet. Questions you mark “Missed”${mPartly ? ' or “Partly”' : ''} in Practice show up here, grouped by topic. A question leaves this list once you grade it “Got it”.</div>`;
   $('#missed').querySelectorAll('button[data-t]').forEach(b => b.onclick = () => practiceSet(by.get(b.dataset.t), 0, b.dataset.t));
   $('#missed').querySelectorAll('.qi').forEach(d => d.onclick = () => practiceSet(by.get(d.dataset.t), +d.dataset.i, d.dataset.t));
@@ -352,6 +493,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + b.dataset.view));
   if (b.dataset.view === 'progress') renderProgress();
   if (b.dataset.view === 'missed') renderMissed();
+  if (b.dataset.view === 'viz') renderVizTab();
 });
 $('#f-course').onchange = e => { U.course = e.target.value; U.topics = null; U.y0 = U.y1 = null; renderFilters(); rebuild(); };
 $('#f-mode').onclick = e => { const m = e.target.closest('button')?.dataset.mode; if (!m) return; U.mode = m; renderFilters(); rebuild(m === 'standard'); };
@@ -365,6 +507,24 @@ $('#f-y1').onchange = e => { U.y1 = +e.target.value || null; rebuild(true); };
 $('#f-cat').onchange = () => { U.cats = [...document.querySelectorAll('#f-cat input:checked')].map(i => i.value); rebuild(true); };
 $('#f-text').onchange = e => { U.textOnly = e.target.checked; rebuild(true); };
 $('#zoom').onclick = () => $('#zoom').hidden = true;
+document.querySelectorAll('[data-dd]').forEach(b => b.onclick = ev => {
+  ev.stopPropagation();
+  const p = $('#' + b.dataset.dd), open = !p.classList.contains('open');
+  document.querySelectorAll('.pop.open').forEach(x => x.classList.remove('open'));
+  document.querySelectorAll('.chip.open').forEach(x => x.classList.remove('open'));
+  if (open) { p.classList.add('open'); b.classList.add('open'); }
+});
+document.querySelectorAll('.pop').forEach(p => p.addEventListener('click', ev => ev.stopPropagation()));
+document.addEventListener('click', () => {
+  document.querySelectorAll('.pop.open,.menu.open').forEach(x => x.classList.remove('open'));
+  document.querySelectorAll('.chip.open').forEach(x => x.classList.remove('open'));
+});
+$('#b-list').onclick = () => { showList = !showList; persistUI(); renderFilters(); renderList(); };
+$('#b-theme').onclick = () => {
+  const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = t; localStorage.setItem('math241-theme', t);
+  if (window.Plotly && $('#viz-plot') && cur && VZC.has(cur.id)) { const [d, l] = themedPlot(VZC.get(cur.id).plot); Plotly.react('viz-plot', d, l); }
+};
 
 /* ---------- full-screen shuffle (focus) mode ---------- */
 let focusSaved = null;
@@ -392,13 +552,15 @@ $('#b-focus-exit').onclick = exitFocus;
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && focusSaved) exitFocus(); });
 
 document.addEventListener('keydown', e => {
-  if (!$('#view-practice').classList.contains('active') || e.target.matches('input,select,textarea')) return;
+  if (!$('#view-practice').classList.contains('active') || (e.target.matches && e.target.matches('input,select,textarea')) || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'ArrowRight' || (focusSaved && e.key === ' ')) { e.preventDefault(); next(); }
+  else if (e.key === '0' && askGrade) advance();
   else if (e.key === 'ArrowLeft') prev();
-  else if (e.key.toLowerCase() === 's') { showSol = !showSol; renderCard(); }
+  else if (e.key.toLowerCase() === 's' && !e.metaKey && !e.ctrlKey) { showSol = !showSol; renderCard(); }
+  else if (e.key.toLowerCase() === 'v') { if (cur && cur.vz) { showViz = !showViz; renderCard(); } }
   else if (e.key.toLowerCase() === 'f') { focusSaved ? exitFocus() : enterFocus(); }
   else if (e.key === '1') grade(0); else if (e.key === '2') grade(0.5); else if (e.key === '3') grade(1);
-  else if (e.key === 'Escape') { if (!$('#zoom').hidden) $('#zoom').hidden = true; else exitFocus(); }
+  else if (e.key === 'Escape') { if (!$('#zoom').hidden) $('#zoom').hidden = true; else if (askGrade) { askGrade = false; renderCard(); } else if (showViz) { showViz = false; renderCard(); } else exitFocus(); }
 });
 
 if (!D.courses[U.course]) U.course = Object.keys(D.courses)[0];

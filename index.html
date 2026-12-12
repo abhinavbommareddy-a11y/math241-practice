@@ -4,116 +4,141 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MATH 241 Practice</title>
+<script>/* apply the saved theme before first paint */
+(function(){try{var t=localStorage.getItem('math241-theme');if(!t)t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}})();</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span class="logo">∫</span><div><h1>MATH 241 Practice</h1><p>Calculus III past exams from the UMD Math testbank</p></div></div>
+  <div class="brand"><span class="logo">∫</span><span class="name">MATH 241</span></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="practice">Practice</button>
-    <button class="tab" data-view="library">Exam library</button>
+    <button class="tab" data-view="viz">Visualizations</button>
     <button class="tab" data-view="missed">Missed</button>
     <button class="tab" data-view="progress">Progress</button>
   </nav>
+  <span class="grow"></span>
+  <button class="ib tab" data-view="library" title="Exam library" aria-label="Exam library"><svg viewBox="0 0 24 24"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 5.2l3.8-1 3.2 15.6-3.8 1z"/></svg></button>
+  <button class="ib" id="b-focus" title="Full-screen shuffle (F)" aria-label="Full-screen shuffle"><svg viewBox="0 0 24 24"><path d="M3 7h3.5c2 0 3.2 1 4.3 2.6l2.4 3.8c1.1 1.6 2.3 2.6 4.3 2.6H21M18 13l3 3-3 3M3 17h3.5c1.4 0 2.4-.5 3.2-1.3M13.8 8.3c.8-.8 1.8-1.3 3.2-1.3H21M18 4l3 3-3 3"/></svg></button>
+  <button class="ib" id="b-theme" title="Light / dark mode" aria-label="Toggle dark mode"><svg viewBox="0 0 24 24" class="i-moon"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></svg><svg viewBox="0 0 24 24" class="i-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></button>
 </header>
 
 <main>
   <!-- PRACTICE -->
   <section id="view-practice" class="view active">
-    <aside class="filters">
+    <div class="chips">
       <select id="f-course" hidden></select>
-
-      <div class="mode">
-        <label class="lbl">Mode</label>
-        <div class="seg" id="f-mode">
-          <button data-mode="standard" class="on">Standard</button>
-          <button data-mode="adaptive">Adaptive</button>
+      <div class="dd">
+        <button class="chip" data-dd="dd-topics"><svg viewBox="0 0 24 24"><path d="M4 5h16l-6 8v5l-4 2v-7z"/></svg><span id="c-topics">All topics</span><span class="car">▾</span></button>
+        <div class="pop" id="dd-topics">
+          <div class="pop-head">Topics <span><button class="link" id="t-all">All</button> · <button class="link" id="t-none">None</button></span></div>
+          <div id="f-topics" class="topics"></div>
         </div>
-        <p class="hint" id="mode-hint"></p>
       </div>
-
-      <div id="std-opts">
-        <label class="lbl">Order</label>
-        <select id="f-order">
-          <option value="random">Shuffled</option>
-          <option value="newest">Newest exams first</option>
-          <option value="oldest">Oldest exams first</option>
-          <option value="exam">By exam, question order</option>
-        </select>
+      <div class="dd">
+        <button class="chip" data-dd="dd-cats"><span id="c-cats">All answer types</span><span class="car">▾</span></button>
+        <div class="pop" id="dd-cats">
+          <div class="pop-head">Answer source</div>
+          <div class="checks cats" id="f-cat">
+            <label><input type="checkbox" value="hh" checked> <span class="dot hh"></span>Human work · human answer</label>
+            <label><input type="checkbox" value="ch" checked> <span class="dot ch"></span>Claude work · human answer</label>
+            <label><input type="checkbox" value="cc" checked> <span class="dot cc"></span>Claude work · Claude answer*</label>
+            <label><input type="checkbox" value="ha" checked> <span class="dot ha"></span>Human answer only</label>
+            <label><input type="checkbox" value="none" checked> <span class="dot none"></span>No solution yet</label>
+          </div>
+          <p class="hint">* Worked out by Claude and not checked against an official key. It may be wrong.</p>
+          <label class="checks one"><input type="checkbox" id="f-text"> Only formatted (text) questions</label>
+        </div>
       </div>
-
-      <label class="lbl">Topics <button class="link" id="t-all">all</button> · <button class="link" id="t-none">none</button></label>
-      <div id="f-topics" class="topics"></div>
-
-      <label class="lbl">Exam type</label>
-      <div class="checks" id="f-type">
-        <label><input type="checkbox" value="Midterm" checked> Midterms</label>
-        <label><input type="checkbox" value="Final" checked> Finals</label>
+      <div class="dd">
+        <button class="chip" data-dd="dd-more"><span id="c-more">By unit</span><span class="car">▾</span></button>
+        <div class="pop" id="dd-more">
+          <div class="pop-head">Mode</div>
+          <div class="seg" id="f-mode">
+            <button data-mode="standard" class="on">Standard</button>
+            <button data-mode="adaptive">Adaptive</button>
+          </div>
+          <p class="hint" id="mode-hint"></p>
+          <div id="std-opts">
+            <div class="pop-head">Order</div>
+            <select id="f-order">
+              <option value="unit">By unit, newest first</option>
+              <option value="random">Shuffled</option>
+              <option value="newest">Newest exams first</option>
+              <option value="oldest">Oldest exams first</option>
+              <option value="exam">By exam, question order</option>
+            </select>
+          </div>
+          <div class="pop-head">Exam type</div>
+          <div class="checks" id="f-type">
+            <label><input type="checkbox" value="Midterm" checked> Midterms</label>
+            <label><input type="checkbox" value="Final" checked> Finals</label>
+          </div>
+          <div class="pop-head">Years</div>
+          <div class="range"><input type="number" id="f-y0" aria-label="From year"> – <input type="number" id="f-y1" aria-label="To year"></div>
+        </div>
       </div>
+      <span class="grow"></span>
+      <span class="count" id="pool-count"></span>
+      <button class="chip" id="b-list"><svg viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>List</button>
+    </div>
 
-      <label class="lbl">Years <span id="yr-out"></span></label>
-      <div class="range"><input type="number" id="f-y0"> – <input type="number" id="f-y1"></div>
-
-      <label class="lbl">Answer source</label>
-      <div class="checks cats" id="f-cat">
-        <label><input type="checkbox" value="hh" checked> <span class="badge hh">Human work · human answer</span></label>
-        <label><input type="checkbox" value="ch" checked> <span class="badge ch">Claude work · human answer</span></label>
-        <label><input type="checkbox" value="cc" checked> <span class="badge cc">Claude work · Claude answer*</span></label>
-        <label><input type="checkbox" value="ha" checked> <span class="badge ha">Human answer only</span></label>
-        <label><input type="checkbox" value="none" checked> <span class="badge none">No solution yet</span></label>
+    <div class="work" id="work">
+      <div class="col">
+        <div id="card" class="card"></div>
+        <div id="solbox"></div>
+        <div class="progress" id="progress"></div>
+        <div id="list-wrap" hidden>
+          <div class="list-head"><h3>Questions in this set</h3><span id="list-count"></span></div>
+          <div id="qlist" class="qlist"></div>
+        </div>
       </div>
-      <p class="hint">* Answer worked out by Claude and not checked against an official key. It may be wrong.</p>
-      <label class="checks" style="margin-top:10px"><input type="checkbox" id="f-text"> Only formatted (text) questions</label>
-      <p class="count" id="pool-count"></p>
-      <button class="btn primary focus-btn" id="b-focus" title="Full-screen shuffle (F)">⛶ Full-screen shuffle <span class="kbd">F</span></button>
-    </aside>
-
-    <div class="stage">
-      <div id="card" class="card"></div>
-      <div id="list-wrap">
-        <div class="list-head"><h3>Questions in this set</h3><span id="list-count"></span></div>
-        <div id="qlist" class="qlist"></div>
-      </div>
+      <aside class="side" id="side"></aside>
     </div>
   </section>
 
   <!-- LIBRARY -->
   <section id="view-library" class="view">
     <div class="lib-filters">
-      <input id="l-q" type="search" placeholder="Search course, instructor, semester…">
+      <input id="l-q" type="search" placeholder="Search semester, instructor…">
       <select id="l-dept" hidden><option value="">All departments</option></select>
       <select id="l-course" hidden><option value="">All courses</option></select>
       <select id="l-type"><option value="">Any type</option><option>Midterm</option><option>Final</option></select>
-      <label class="checks"><input type="checkbox" id="l-sol"> Solutions only</label>
+      <label class="checks one"><input type="checkbox" id="l-sol"> Solutions only</label>
       <span id="l-count" class="count"></span>
     </div>
     <table class="lib">
       <thead><tr><th>Course</th><th>Term</th><th>Exam</th><th>Instructor</th><th>Files</th></tr></thead>
       <tbody id="l-body"></tbody>
     </table>
-    <button id="l-more" class="btn ghost">Show more</button>
+    <button id="l-more" class="btn">Show more</button>
   </section>
 
-  <!-- PROGRESS -->
   <section id="view-missed" class="view">
     <div class="miss-head">
-      <label class="chk"><input type="checkbox" id="m-partly" checked> Include “Partly”</label>
+      <label class="checks one"><input type="checkbox" id="m-partly" checked> Include “Partly”</label>
       <span class="hint" id="m-sum"></span>
     </div>
     <div id="missed"></div>
+  </section>
+  <section id="view-viz" class="view">
+    <div class="miss-head"><span class="hint" id="vz-sum"></span></div>
+    <div id="vzlist"></div>
   </section>
   <section id="view-progress" class="view">
     <div id="prog"></div>
   </section>
 </main>
 
-<footer class="foot">Questions are cut from PDFs in the public <a href="https://www-math.umd.edu/testbank.html" target="_blank" rel="noopener">UMD Math Testbank</a>; topics are tagged automatically and can be wrong. Progress is saved in this browser only.</footer>
+<footer class="foot">Questions come from the public <a href="https://www-math.umd.edu/testbank.html" target="_blank" rel="noopener">UMD Math Testbank</a>. Topics are tagged automatically and can be wrong. Progress is saved in this browser only.</footer>
 
 <div id="zoom" class="zoom" hidden><img alt=""></div>
-<div class="focus-bar"><span class="focus-hint"><span class="kbd">S</span> solution · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> grade · <span class="kbd">Space</span>/<span class="kbd">→</span> next · <span class="kbd">Esc</span> exit</span><button class="btn" id="b-focus-exit">✕ Exit</button></div>
+<div class="focus-bar"><span class="focus-hint"><span class="kbd">S</span> solution · <span class="kbd">V</span> visualize · <span class="kbd">→</span> next · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> grade · <span class="kbd">Esc</span> exit</span><button class="btn" id="b-focus-exit">✕ Exit</button></div>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="data/data.js?v=15"></script>
-<script src="app.js?v=15"></script>
+<script src="data/data.js?v=26"></script>
+<script src="app.js?v=26"></script>
 </body>
 </html>
