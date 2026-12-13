@@ -196,7 +196,12 @@ const lastT = q => { const g = S.grades[q.id]; return g ? g[g.length-1].t : 0; }
 
 function grade(s){
   if (!cur) return;
-  (S.grades[cur.id] ||= []).push({s, t: Date.now(), m: U.mode});
+  recordGrade(cur, s, U.mode);
+  if (U.mode === 'adaptive') renderFilters();
+  advance();
+}
+function recordGrade(cur, s, mode){
+  (S.grades[cur.id] ||= []).push({s, t: Date.now(), m: mode});
   S.step++;
   // Elo-style update of topic skill and question difficulty
   const tps = cur.tp.filter(t => t !== 'Other'), K = 0.55 / Math.max(1, Math.sqrt(tps.length));
@@ -210,8 +215,6 @@ function grade(s){
   else if (s === 0.5) S.srs[cur.id] = S.step + 9;
   else delete S.srs[cur.id];
   save();
-  if (U.mode === 'adaptive') renderFilters();
-  advance();
 }
 
 // Next asks how it went first; Skip (or grading) then moves on
@@ -296,10 +299,14 @@ function renderCard(){
 function renderSolution(){
   const box = $('#solbox');
   if (!showSol || !cur) { box.innerHTML = ''; return; }
+  box.innerHTML = solHTML(cur);
+  box.querySelectorAll('.qimg').forEach(i => i.onclick = () => { $('#zoom img').src = i.src; $('#zoom').hidden = false; });
+}
+function solHTML(cur){
   const e = D.exams[cur.e], cat = catOf(cur);
   const offImgs = () => cur.an.map(i => `<img class="qimg" loading="lazy" src="${IMG+i}" alt="Official answer to question ${cur.n}">`).join('');
   const head = `<div class="sh"><span class="dot ${cat}"></span>Solution · ${CATS[cat]}</div>`;
-  box.innerHTML = `<div class="solcard">${head}
+  return `<div class="solcard">${head}
     ${cur.qflag ? `<div class="qwarn"><b>* Questionable:</b> ${esc(cur.qflag)}</div>` : ''}
     ${cat === 'hh' ? `<p class="warn">Official UMD solution.</p>${offImgs()}`
     : cat === 'ch' ? `<p class="warn">Steps written by Claude. The official UMD answer is underneath.</p><div class="qtext">${md(cur.cs)}</div><div class="sh" style="margin-top:12px"><span class="dot hh"></span>Official answer</div>${offImgs()}`
@@ -307,7 +314,6 @@ function renderSolution(){
     : cat === 'cc' ? `<p class="warn">* No official answer exists. Both the work and the answer were written by Claude and may contain mistakes.</p><div class="qtext">${md(cur.cs)}</div>`
     : `<p>No solution has been written yet. ${e.sol ? `<a href="${esc(e.sol)}" target="_blank" rel="noopener">Open the solution PDF ↗</a> and find problem ${cur.n}.` : 'No solution file was posted for this exam.'}</p>`}
   </div>`;
-  box.querySelectorAll('.qimg').forEach(i => i.onclick = () => { $('#zoom img').src = i.src; $('#zoom').hidden = false; });
 }
 let sideFor = null;
 function renderSide(){
@@ -465,7 +471,7 @@ function practiceSet(list, i, label, kind = 'missed'){
   pool = list.slice(); idx = i; reviewing = true; cur = pool[idx]; showSol = false; askGrade = false;
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x.dataset.view === 'practice'));
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-practice'));
-  $('#pool-count').textContent = `Reviewing ${pool.length} ${kind === 'missed' ? 'missed' : 'visualized'} question${pool.length===1?'':'s'}${label ? ' · ' + label : ''} (change a filter to go back)`;
+  $('#pool-count').textContent = `Reviewing ${pool.length} ${({missed: 'missed', visualization: 'visualized', unit: ''})[kind] ?? ''} question${pool.length===1?'':'s'}${label ? ' · ' + label : ''} (change a filter to go back)`;
   renderCard(); renderList(); window.scrollTo({top: 0});
 }
 function renderMissed(){
@@ -487,6 +493,207 @@ function renderMissed(){
 }
 $('#m-partly').onchange = e => { mPartly = e.target.checked; renderMissed(); };
 
+/* ---------- practice exam mode ---------- */
+// unit shares measured from past finals (main topic of each problem); recomputed from the data
+const EX_SKIP = new Set(['Other']);
+function unitShares(){
+  const T = D.courses[U.course].topics, c = {}; let n = 0;
+  for (const q of courseQs()) if (D.exams[q.e].t === 'Final' && !q.whole && !EX_SKIP.has(q.tp[0])) { const u = UNIT.get(q.id).u; c[u] = (c[u] || 0) + 1; n++; }
+  const out = {}; T.forEach((t, i) => { if (!EX_SKIP.has(t)) out[i + 1] = (c[i + 1] || 0) / (n || 1); });
+  return out;
+}
+const EXD = {final: {n: 8, min: 120}, midterm: {n: 4, min: 50}};
+const EC = Object.assign({type: 'final', n: 8, min: 120, timer: true, unseen: true, units: null}, S.examCfg || {});
+let EX = S.exam || null, exTick = null, exDraft = null;
+const exSave = () => { S.exam = EX; S.examCfg = EC; save(); };
+function exCandidates(){
+  const T = D.courses[U.course].topics;
+  return courseQs().filter(q => !q.whole && !EX_SKIP.has(q.tp[0]) && (EC.type === 'final' || (EC.units || []).includes(T.indexOf(q.tp[0]) + 1)));
+}
+function pickExam(){
+  const sh = unitShares(), cand = exCandidates();
+  const byU = new Map(); for (const q of cand) { const u = UNIT.get(q.id).u; (byU.get(u) || byU.set(u, []).get(u)).push(q); }
+  const units = [...byU.keys()];
+  // midterms: shares limited to the chosen units, with a floor so small units still come up
+  const w0 = Object.fromEntries(units.map(u => [u, EC.type === 'final' ? sh[u] || 0 : Math.max(sh[u] || 0, 0.04)]));
+  const maxPer = Math.max(2, Math.ceil(EC.n / Math.max(1, units.length)));
+  const taken = [], cnt = {}, usedExam = new Set();
+  const newest = Math.max(...cand.map(q => D.exams[q.e].y || 0));
+  for (let s = 0; s < EC.n; s++) {
+    const w = units.map(u => (cnt[u] || 0) >= maxPer ? 0 : w0[u] * ((cnt[u] || 0) ? 0.45 : 1) * (byU.get(u).some(q => !taken.includes(q)) ? 1 : 0));
+    const tot = w.reduce((a, b) => a + b, 0); if (!tot) break;
+    let r = Math.random() * tot, i = 0; while (i < w.length - 1 && (r -= w[i]) > 0) i++;
+    const u = units[i];
+    let qs = byU.get(u).filter(q => !taken.includes(q));
+    if (EC.unseen) { const fresh = qs.filter(q => !S.grades[q.id]); if (fresh.length) qs = fresh; }
+    const other = qs.filter(q => !usedExam.has(q.e)); if (other.length) qs = other;       // spread across past exams
+    const qw = qs.map(q => 1 + Math.max(0, 10 - (newest - (D.exams[q.e].y || 2000))) / 10); // newer exams a bit more likely
+    let r2 = Math.random() * qw.reduce((a, b) => a + b, 0), j = 0; while (j < qw.length - 1 && (r2 -= qw[j]) > 0) j++;
+    const q = qs[j]; taken.push(q); usedExam.add(q.e); cnt[u] = (cnt[u] || 0) + 1;
+  }
+  return taken.sort((a, b) => UNIT.get(a.id).u - UNIT.get(b.id).u).map(q => q.id);
+}
+const fmtT = s => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+const unitName = u => D.courses[U.course].topics[u - 1] || 'Other';
+
+function renderExam(){
+  clearInterval(exTick); exTick = null;
+  document.body.classList.toggle('examing', !!(EX && EX.phase === 'taking'));
+  if (!EX) return renderExamSetup();
+  if (EX.phase === 'taking') return renderExamTaking();
+  if (EX.phase === 'grading') return renderExamGrading();
+  return renderExamResults();
+}
+function renderExamSetup(){
+  const T = D.courses[U.course].topics, sh = unitShares();
+  if (!EC.units) EC.units = [1, 2, 3, 5];
+  if (!exDraft) exDraft = pickExam();
+  const units = T.map((t, i) => i + 1).filter(u => !EX_SKIP.has(T[u - 1]));
+  const hist = (S.examHist || []).slice(-10).reverse();
+  $('#exam').innerHTML = `<div class="ex-setup">
+    <div class="ex-col">
+      <h2>Practice exam</h2>
+      <p class="hint">Problems are drawn to match how often each unit shows up on past MATH 241 finals. Solutions stay hidden until you submit.</p>
+      <div class="pop-head">Type</div>
+      <div class="seg" id="ex-type"><button data-t="final" class="${EC.type==='final'?'on':''}">Final</button><button data-t="midterm" class="${EC.type==='midterm'?'on':''}">Midterm</button></div>
+      ${EC.type === 'midterm' ? `<div class="pop-head">Units this midterm covers</div><div class="ex-units" id="ex-units">${units.map(u => `<label><input type="checkbox" value="${u}" ${EC.units.includes(u)?'checked':''}><span class="unum sm">${u}</span>${esc(T[u-1])}</label>`).join('')}</div>` : ''}
+      <div class="ex-row">
+        <label>Problems <input type="number" id="ex-n" min="2" max="15" value="${EC.n}"></label>
+        <label>Minutes <input type="number" id="ex-min" min="5" max="240" step="5" value="${EC.min}" ${EC.timer?'':'disabled'}></label>
+      </div>
+      <label class="checks one"><input type="checkbox" id="ex-timer" ${EC.timer?'checked':''}> Timed (submits automatically when time runs out)</label>
+      <label class="checks one"><input type="checkbox" id="ex-unseen" ${EC.unseen?'checked':''}> Prefer problems I haven't tried</label>
+      <div class="ex-draw">
+        <div class="pop-head">This exam <button class="link" id="ex-regen">↻ Regenerate</button></div>
+        ${exDraft.length ? `<ol>${exDraft.map(id => { const u = UNIT.get(id).u; return `<li><span class="unum sm">${u}</span>${esc(unitName(u))}</li>`; }).join('')}</ol>` : '<p class="hint">No problems match. Pick at least one unit.</p>'}
+      </div>
+      <button class="btn primary big" id="ex-start" ${exDraft.length?'':'disabled'}>Start exam</button>
+    </div>
+    <div class="ex-col">
+      <div class="pop-head">How often each unit appears on past finals</div>
+      <div class="ex-dist">${units.map(u => `<div class="prow"><span><span class="unum sm">${u}</span>${esc(T[u-1])}</span><span class="pbar"><i style="width:${Math.round((sh[u]||0)/0.18*100)}%;background:var(--red)"></i></span><span>${Math.round((sh[u]||0)*100)}%</span></div>`).join('')}</div>
+      ${hist.length ? `<div class="pop-head" style="margin-top:18px">Recent practice exams</div><div class="ex-hist">${hist.map(h => `<div><span>${new Date(h.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span>${h.type === 'final' ? 'Final' : 'Midterm'} · ${h.n} problems</span><b>${Math.round(h.score*100)}%</b><span class="hint">${fmtT(h.used)}</span></div>`).join('')}</div>` : ''}
+    </div></div>`;
+  const redraw = () => { exDraft = pickExam(); exSave(); renderExamSetup(); };
+  $('#ex-type').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t || t === EC.type) return; EC.type = t; EC.n = EXD[t].n; EC.min = EXD[t].min; redraw(); };
+  if ($('#ex-units')) $('#ex-units').onchange = () => { EC.units = [...document.querySelectorAll('#ex-units input:checked')].map(i => +i.value); redraw(); };
+  $('#ex-n').onchange = e => { EC.n = Math.min(15, Math.max(2, +e.target.value || EC.n)); redraw(); };
+  $('#ex-min').onchange = e => { EC.min = Math.min(240, Math.max(5, +e.target.value || EC.min)); exSave(); };
+  $('#ex-timer').onchange = e => { EC.timer = e.target.checked; exSave(); renderExamSetup(); };
+  $('#ex-unseen').onchange = e => { EC.unseen = e.target.checked; redraw(); };
+  $('#ex-regen').onclick = redraw;
+  $('#ex-start').onclick = () => {
+    EX = {type: EC.type, ids: exDraft, i: 0, start: Date.now(), dur: EC.timer ? EC.min * 60 : 0, flags: [], seen: [0], phase: 'taking', grades: {}};
+    exDraft = null; exSave(); renderExam(); window.scrollTo(0, 0);
+  };
+}
+function exNav(kind){
+  return `<div class="ex-nav">${EX.ids.map((id, i) => {
+    const g = EX.grades[id], st = kind === 'grading' ? (g === undefined ? '' : g === 1 ? 'g' : g === 0 ? 'b' : 'm') : (EX.seen.includes(i) ? 'seen' : '');
+    return `<button class="ex-dot ${i === EX.i ? 'cur' : ''} ${st} ${EX.flags.includes(i) ? 'flag' : ''}" data-i="${i}" title="Problem ${i+1}">${i + 1}</button>`; }).join('')}</div>`;
+}
+function exQuestion(q){
+  return q.qt ? `<div class="qtext">${md(q.qt)}</div>` : q.im.map(i => `<img class="qimg" src="${IMG+i}" alt="Exam problem">`).join('');
+}
+function renderExamTaking(){
+  const q = QBY.get(EX.ids[EX.i]), last = EX.i === EX.ids.length - 1, u = UNIT.get(q.id).u;
+  $('#exam').innerHTML = `<div class="ex-bar">
+      <b>${EX.type === 'final' ? 'Practice final' : 'Practice midterm'}</b>${exNav('taking')}<span class="grow"></span>
+      ${EX.dur ? `<span class="ex-timer" id="ex-timer">${fmtT(EX.dur - (Date.now() - EX.start) / 1000)}</span>` : `<span class="ex-timer up" id="ex-timer">${fmtT((Date.now() - EX.start) / 1000)}</span>`}
+      <button class="btn" id="ex-pause" title="Leave and come back later">Save &amp; exit</button>
+      <button class="btn primary" id="ex-submit">Submit</button>
+    </div>
+    <div class="card ex-card">
+      <div class="qhead"><span class="unum">Problem ${EX.i + 1}</span><span class="tchip">Unit ${u}</span><span class="grow"></span>
+        <button class="btn ${EX.flags.includes(EX.i) ? 'flagged' : ''}" id="ex-flag">⚑ ${EX.flags.includes(EX.i) ? 'Flagged' : 'Flag for later'}</button></div>
+      ${exQuestion(q)}
+      <div class="actions"><button class="btn" id="ex-prev" ${EX.i ? '' : 'disabled'}>← Previous</button><span class="grow"></span>
+        ${last ? '<button class="btn primary" id="ex-submit2">Submit exam</button>' : '<button class="btn primary" id="ex-next">Next →</button>'}</div>
+    </div>
+    <p class="hint ex-keys"><span class="kbd">←</span> <span class="kbd">→</span> move between problems · write your work on paper, then submit to grade yourself.</p>`;
+  const go = i => { EX.i = i; if (!EX.seen.includes(i)) EX.seen.push(i); exSave(); renderExam(); window.scrollTo(0, 0); };
+  document.querySelectorAll('.ex-dot').forEach(b => b.onclick = () => go(+b.dataset.i));
+  $('#ex-prev').onclick = () => EX.i && go(EX.i - 1);
+  if ($('#ex-next')) $('#ex-next').onclick = () => go(EX.i + 1);
+  $('#ex-flag').onclick = () => { const k = EX.flags.indexOf(EX.i); k < 0 ? EX.flags.push(EX.i) : EX.flags.splice(k, 1); exSave(); renderExam(); };
+  const submit = () => {
+    const unseen = EX.ids.length - EX.seen.length, fl = EX.flags.length;
+    if ((unseen || fl) && !confirm(`Submit now?${unseen ? ` You haven't opened ${unseen} problem${unseen===1?'':'s'}.` : ''}${fl ? ` ${fl} problem${fl===1?' is':'s are'} flagged.` : ''}`)) return;
+    exFinish();
+  };
+  $('#ex-submit').onclick = submit; if ($('#ex-submit2')) $('#ex-submit2').onclick = submit;
+  $('#ex-pause').onclick = () => { exSave(); document.body.classList.remove('examing'); clearInterval(exTick); EX.paused = true; $('#exam').innerHTML = `<div class="empty">Exam saved${EX.dur ? ' (the clock keeps running)' : ''}. <button class="btn primary" id="ex-resume">Resume exam</button></div>`; $('#ex-resume').onclick = () => { delete EX.paused; renderExam(); }; };
+  exTick = setInterval(() => {
+    const t = $('#ex-timer'); if (!t) return clearInterval(exTick);
+    const el = (Date.now() - EX.start) / 1000;
+    if (EX.dur) { const left = EX.dur - el; t.textContent = fmtT(left); t.classList.toggle('low', left < 300); if (left <= 0) { clearInterval(exTick); alert("Time's up. Your exam has been submitted."); exFinish(); } }
+    else t.textContent = fmtT(el);
+  }, 1000);
+}
+function exFinish(){
+  EX.used = Math.min((Date.now() - EX.start) / 1000, EX.dur || Infinity);
+  EX.phase = 'grading'; EX.i = 0; exSave(); renderExam(); window.scrollTo(0, 0);
+}
+function renderExamGrading(){
+  const q = QBY.get(EX.ids[EX.i]), g = EX.grades[q.id], done = EX.ids.every(id => EX.grades[id] !== undefined);
+  $('#exam').innerHTML = `<div class="ex-bar"><b>Grade yourself</b>${exNav('grading')}<span class="grow"></span>
+      <span class="hint">${Object.keys(EX.grades).length} / ${EX.ids.length} graded</span>
+      <button class="btn primary" id="ex-results" ${done ? '' : 'disabled'}>See results</button></div>
+    <div class="card ex-card">
+      <div class="qhead"><span class="unum">Problem ${EX.i + 1}</span><span class="unum sm">${num(q)}</span><span class="where">${esc(examLabel(D.exams[q.e]))} · Problem ${q.n}</span><span class="tchip">${esc(q.tp[0])}</span></div>
+      ${exQuestion(q)}
+      <div class="gp"><b>How did it go?</b>
+        <button class="btn b ${g===0?'on':''}" data-s="0">Missed <span class="kbd">1</span></button>
+        <button class="btn m ${g===0.5?'on':''}" data-s="0.5">Partly <span class="kbd">2</span></button>
+        <button class="btn g ${g===1?'on':''}" data-s="1">Got it <span class="kbd">3</span></button></div>
+    </div>
+    ${solHTML(q)}`;
+  document.querySelectorAll('.ex-dot').forEach(b => b.onclick = () => { EX.i = +b.dataset.i; exSave(); renderExam(); window.scrollTo(0, 0); });
+  document.querySelectorAll('#exam [data-s]').forEach(b => b.onclick = () => exGrade(+b.dataset.s));
+  $('#ex-results').onclick = () => { EX.phase = 'results'; exRecordHistory(); exSave(); renderExam(); window.scrollTo(0, 0); };
+  document.querySelectorAll('#exam .qimg').forEach(i => i.onclick = () => { $('#zoom img').src = i.src; $('#zoom').hidden = false; });
+}
+function exGrade(s){
+  const q = QBY.get(EX.ids[EX.i]);
+  if (EX.grades[q.id] === undefined) recordGrade(q, s, 'exam'); else { const L = S.grades[q.id]; if (L && L.length) L[L.length - 1].s = s; }
+  EX.grades[q.id] = s;
+  const nextUngraded = EX.ids.findIndex(id => EX.grades[id] === undefined);
+  if (nextUngraded >= 0) EX.i = nextUngraded;
+  exSave(); renderExam(); window.scrollTo(0, 0);
+}
+function exRecordHistory(){
+  if (EX.logged) return; EX.logged = true;
+  const score = EX.ids.reduce((a, id) => a + EX.grades[id], 0) / EX.ids.length;
+  (S.examHist ||= []).push({at: Date.now(), type: EX.type, n: EX.ids.length, score, used: EX.used});
+  S.examHist = S.examHist.slice(-30);
+}
+function renderExamResults(){
+  const score = EX.ids.reduce((a, id) => a + EX.grades[id], 0) / EX.ids.length;
+  const byU = new Map(); for (const id of EX.ids) { const u = UNIT.get(id).u; (byU.get(u) || byU.set(u, []).get(u)).push(id); }
+  const rows = [...byU].map(([u, ids]) => [u, ids, ids.reduce((a, id) => a + EX.grades[id], 0) / ids.length]).sort((a, b) => a[2] - b[2] || a[0] - b[0]);
+  const weakest = rows[0], missed = EX.ids.filter(id => EX.grades[id] < 1);
+  $('#exam').innerHTML = `<div class="ex-results card">
+    <div class="ex-score"><b>${Math.round(score * 100)}%</b><span>${EX.type === 'final' ? 'Practice final' : 'Practice midterm'} · ${EX.ids.length} problems · ${fmtT(EX.used)}${EX.dur ? ' of ' + fmtT(EX.dur) : ''}</span></div>
+    <div class="pop-head">By unit</div>
+    ${rows.map(([u, ids, s]) => `<div class="prow"><span><span class="unum sm">${u}</span>${esc(unitName(u))} <span class="hint">(${ids.length})</span></span><span class="pbar"><i style="width:${Math.round(s*100)}%;background:${mcol(s)}"></i></span><span>${Math.round(s*100)}%</span></div>`).join('')}
+    <div class="actions">
+      ${weakest && weakest[2] < 1 ? `<button class="btn primary" id="ex-weak">Practice unit ${weakest[0]}: ${esc(unitName(weakest[0]))}</button>` : ''}
+      ${missed.length ? `<button class="btn" id="ex-miss">Review the ${missed.length} I didn't fully get</button>` : ''}
+      <span class="grow"></span><button class="btn" id="ex-new">New practice exam</button></div></div>`;
+  if ($('#ex-weak')) $('#ex-weak').onclick = () => { const u = weakest[0]; const L = courseQs().filter(q => UNIT.get(q.id).u === u).sort((a, b) => UNIT.get(a.id).k - UNIT.get(b.id).k); practiceSet(L, 0, 'Unit ' + u, 'unit'); };
+  if ($('#ex-miss')) $('#ex-miss').onclick = () => practiceSet(missed.map(id => QBY.get(id)), 0, 'practice exam', 'missed');
+  $('#ex-new').onclick = () => { EX = null; exDraft = null; exSave(); renderExam(); };
+}
+document.addEventListener('keydown', e => {
+  if (!$('#view-exam').classList.contains('active') || !EX || (e.target.matches && e.target.matches('input,select,textarea')) || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (EX.paused) return;
+  if (EX.phase === 'taking' || EX.phase === 'grading') {
+    if (e.key === 'ArrowRight' && EX.i < EX.ids.length - 1) { EX.i++; if (!EX.seen.includes(EX.i)) EX.seen.push(EX.i); exSave(); renderExam(); }
+    else if (e.key === 'ArrowLeft' && EX.i > 0) { EX.i--; exSave(); renderExam(); }
+  }
+  if (EX.phase === 'grading') { if (e.key === '1') exGrade(0); else if (e.key === '2') exGrade(0.5); else if (e.key === '3') exGrade(1); }
+});
+
 /* ---------- wiring ---------- */
 document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   document.querySelectorAll('.tab').forEach(x => x.classList.toggle('active', x === b));
@@ -494,6 +701,7 @@ document.querySelectorAll('.tab').forEach(b => b.onclick = () => {
   if (b.dataset.view === 'progress') renderProgress();
   if (b.dataset.view === 'missed') renderMissed();
   if (b.dataset.view === 'viz') renderVizTab();
+  if (b.dataset.view === 'exam') renderExam(); else { document.body.classList.remove('examing'); clearInterval(exTick); }
 });
 $('#f-course').onchange = e => { U.course = e.target.value; U.topics = null; U.y0 = U.y1 = null; renderFilters(); rebuild(); };
 $('#f-mode').onclick = e => { const m = e.target.closest('button')?.dataset.mode; if (!m) return; U.mode = m; renderFilters(); rebuild(m === 'standard'); };

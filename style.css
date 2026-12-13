@@ -221,3 +221,38 @@ body.focus .focus-bar{display:flex;position:fixed;top:0;left:0;right:0;z-index:1
 .unum{display:inline-block;font:600 13px/1 var(--ui);font-variant-numeric:tabular-nums;color:var(--red);background:color-mix(in srgb,var(--red) 10%,transparent);padding:4px 8px;border-radius:7px;margin-right:6px}
 .unum.sm{font-size:11.5px;padding:2px 6px;margin-right:4px}
 .qhead .unum{font-size:15px;padding:5px 10px}
+
+/* practice exam */
+.ex-setup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start;max-width:1100px;margin:0 auto}
+.ex-col{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:18px 22px}
+.ex-col h2{margin:0 0 4px;font-size:20px}
+.ex-row{display:flex;gap:12px;margin-top:14px}
+.ex-row label{flex:1;font-size:13px;color:var(--mute);display:flex;flex-direction:column;gap:4px}
+.ex-units{display:flex;flex-direction:column;gap:4px;font-size:13.5px}
+.ex-units label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.ex-draw{margin-top:16px;padding:10px 14px;background:var(--chip);border-radius:10px}
+.ex-draw ol{margin:0;padding-left:22px;font-size:14px;line-height:1.9}
+.btn.big{margin-top:16px;width:100%;justify-content:center;padding:11px;font-size:15px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.ex-dist .prow{grid-template-columns:1fr 110px 40px}
+.ex-hist{display:flex;flex-direction:column;gap:6px;font-size:13.5px}
+.ex-hist div{display:grid;grid-template-columns:60px 1fr 50px 60px;gap:8px;align-items:center}
+.ex-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;position:sticky;top:0;z-index:8}
+.ex-nav{display:flex;flex-wrap:wrap;gap:5px;margin-left:8px}
+.ex-dot{width:32px;height:32px;border-radius:8px;border:1px solid var(--btn-b);background:var(--btn);font-weight:600;font-size:13px;position:relative;padding:0}
+.ex-dot.seen{background:var(--chip)}
+.ex-dot.cur{border-color:var(--red);box-shadow:0 0 0 2px color-mix(in srgb,var(--red) 30%,transparent)}
+.ex-dot.flag::after{content:'⚑';position:absolute;top:-8px;right:-5px;font-size:11px;color:var(--mid)}
+.ex-dot.g{background:var(--good);color:#fff;border-color:var(--good)}.ex-dot.m{background:var(--mid);color:#fff;border-color:var(--mid)}.ex-dot.b{background:var(--bad);color:#fff;border-color:var(--bad)}
+.ex-timer{font:600 18px ui-monospace,monospace;font-variant-numeric:tabular-nums;padding:4px 10px;border-radius:8px;background:var(--chip)}
+.ex-timer.low{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.btn.flagged{border-color:var(--mid);color:var(--mid)}
+.ex-card,.ex-results{max-width:980px;margin:0 auto}
+#exam .solcard{max-width:980px;margin:12px auto 0}
+.ex-keys{text-align:center;margin-top:10px}
+.ex-score{display:flex;align-items:baseline;gap:14px;margin-bottom:6px}
+.ex-score b{font-size:44px;line-height:1}
+.ex-score span{color:var(--mute)}
+.ex-results .prow{grid-template-columns:1fr 160px 46px}
+body.examing .top .tabs,body.examing .top .ib,body.examing .foot{visibility:hidden}
+@media (max-width:860px){.ex-setup{grid-template-columns:1fr}.ex-bar{position:static}}

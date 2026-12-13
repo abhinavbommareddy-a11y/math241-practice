@@ -9,13 +9,14 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="style.css?v=26">
+<link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <header class="top">
   <div class="brand"><span class="logo">∫</span><span class="name">MATH 241</span></div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-view="practice">Practice</button>
+    <button class="tab" data-view="exam">Exam</button>
     <button class="tab" data-view="viz">Visualizations</button>
     <button class="tab" data-view="missed">Missed</button>
     <button class="tab" data-view="progress">Progress</button>
@@ -117,6 +118,7 @@
     <button id="l-more" class="btn">Show more</button>
   </section>
 
+  <section id="view-exam" class="view"><div id="exam"></div></section>
   <section id="view-missed" class="view">
     <div class="miss-head">
       <label class="checks one"><input type="checkbox" id="m-partly" checked> Include “Partly”</label>
@@ -138,7 +140,7 @@
 <div id="zoom" class="zoom" hidden><img alt=""></div>
 <div class="focus-bar"><span class="focus-hint"><span class="kbd">S</span> solution · <span class="kbd">V</span> visualize · <span class="kbd">→</span> next · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> grade · <span class="kbd">Esc</span> exit</span><button class="btn" id="b-focus-exit">✕ Exit</button></div>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="data/data.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="data/data.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
