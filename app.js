@@ -341,7 +341,14 @@ function renderList(){
 
 /* ---------- library ---------- */
 let libLimit = 100;
+const PASTSET = new Set(D.q.map(q => q.e));
 const PAIRED = new Set(D.exams.map(e => e.sol).filter(Boolean));
+function takePast(e){
+  if (EX && EX.phase === 'taking' && !confirm('You have a practice exam in progress. Replace it?')) return;
+  if (EX && EX.phase === 'taking') EX = null;
+  EC.type = 'past'; EC.past = e; EC.min = D.exams[e].t === 'Final' ? 120 : 50; exDraft = null; if (EX && EX.phase !== 'taking') EX = null; exSave();
+  document.querySelector('.tab[data-view="exam"]').click(); window.scrollTo(0, 0);
+}
 function renderLibrary(){
   const q = $('#l-q').value.toLowerCase().replace(/\s+/g, ''), dept = $('#l-dept').value, c = $('#l-course').value, t = $('#l-type').value, so = $('#l-sol').checked;
   const rows = D.exams.filter(e => (!e.isSol || !PAIRED.has(e.url)) &&
@@ -350,10 +357,11 @@ function renderLibrary(){
     .sort((a,b) => a.c.localeCompare(b.c) || (b.y - a.y) || examLabel(a).localeCompare(examLabel(b)));
   $('#l-count').textContent = `${rows.length} exams`;
   $('#l-body').innerHTML = rows.slice(0, libLimit).map(e => `<tr>
-    <td><b>${esc(e.c)}</b>${D.courses[e.c] ? ` <span class="pill t" style="font-size:11px">practice</span>` : ''}</td>
+    <td>${PASTSET.has(D.exams.indexOf(e)) ? `<button class="btn take" data-e="${D.exams.indexOf(e)}">Take exam</button>` : '<span class="hint">—</span>'}</td>
     <td>${esc(e.sem||'')} ${e.y||''}</td><td>${esc(e.t)}${e.num?' '+e.num:''}</td><td>${esc(e.ins||'')}</td>
     <td><a href="${esc(e.url)}" target="_blank" rel="noopener">${e.isSol ? 'Solutions' : e.wa ? 'Exam + answers' : 'Exam'} ↗</a>${e.sol ? ` · <a href="${esc(e.sol)}" target="_blank" rel="noopener">Solutions ↗</a>` : ''}</td></tr>`).join('');
   $('#l-more').hidden = rows.length <= libLimit;
+  $('#l-body').querySelectorAll('.take').forEach(b => b.onclick = () => takePast(+b.dataset.e));
 }
 function initLibrary(){
   const depts = [...new Set(D.exams.map(e => e.c.match(/^[A-Z]+/)[0]))].sort();
@@ -503,7 +511,13 @@ function unitShares(){
   return out;
 }
 const EXD = {final: {n: 8, min: 120}, midterm: {n: 4, min: 50}};
-const EC = Object.assign({type: 'final', n: 8, min: 120, timer: true, unseen: true, units: null}, S.examCfg || {});
+const EC = Object.assign({type: 'final', n: 8, min: 120, timer: true, unseen: true, units: null, past: null}, S.examCfg || {});
+// real past exams: every exam that has question cards, newest first
+const PAST = (() => { const by = new Map(); for (const q of D.q) (by.get(q.e) || by.set(q.e, []).get(q.e)).push(q);
+  return [...by].map(([e, qs]) => ({e, qs: qs.sort((a, b) => (a.pg ?? 0) - (b.pg ?? 0) || a.n - b.n)}))
+    .sort((a, b) => recency(a.qs[0], b.qs[0])); })();
+const pastOf = e => PAST.find(p => p.e === e);
+const exTitle = X => X.type === 'past' ? examLabel(D.exams[X.e]) : X.type === 'final' ? 'Practice final' : 'Practice midterm';
 let EX = S.exam || null, exTick = null, exDraft = null;
 const exSave = () => { S.exam = EX; S.examCfg = EC; save(); };
 function exCandidates(){
@@ -511,6 +525,7 @@ function exCandidates(){
   return courseQs().filter(q => !q.whole && !EX_SKIP.has(q.tp[0]) && (EC.type === 'final' || (EC.units || []).includes(T.indexOf(q.tp[0]) + 1)));
 }
 function pickExam(){
+  if (EC.type === 'past') { const p = pastOf(EC.past) || PAST[0]; EC.past = p.e; return p.qs.map(q => q.id); }
   const sh = unitShares(), cand = exCandidates();
   const byU = new Map(); for (const q of cand) { const u = UNIT.get(q.id).u; (byU.get(u) || byU.set(u, []).get(u)).push(q); }
   const units = [...byU.keys()];
@@ -555,35 +570,40 @@ function renderExamSetup(){
       <h2>Practice exam</h2>
       <p class="hint">Problems are drawn to match how often each unit shows up on past MATH 241 finals. Solutions stay hidden until you submit.</p>
       <div class="pop-head">Type</div>
-      <div class="seg" id="ex-type"><button data-t="final" class="${EC.type==='final'?'on':''}">Final</button><button data-t="midterm" class="${EC.type==='midterm'?'on':''}">Midterm</button></div>
+      <div class="seg" id="ex-type"><button data-t="final" class="${EC.type==='final'?'on':''}">Final</button><button data-t="midterm" class="${EC.type==='midterm'?'on':''}">Midterm</button><button data-t="past" class="${EC.type==='past'?'on':''}">Real past exam</button></div>
+      ${EC.type === 'past' ? `<div class="pop-head">Which exam</div><select id="ex-past">${PAST.map(p => { const e = D.exams[p.e]; return `<option value="${p.e}" ${p.e === EC.past ? 'selected' : ''}>${esc(examLabel(e))} · ${p.qs.length} problem${p.qs.length===1?'':'s'}${e.sol || e.wa ? ' · official solutions' : ''}</option>`; }).join('')}</select>
+        <p class="hint">The whole exam, in its original order.${(pastOf(EC.past)||{qs:[]}).qs.length < 4 ? ' Only part of this exam was captured from the scan.' : ''}</p>` : ''}
       ${EC.type === 'midterm' ? `<div class="pop-head">Units this midterm covers</div><div class="ex-units" id="ex-units">${units.map(u => `<label><input type="checkbox" value="${u}" ${EC.units.includes(u)?'checked':''}><span class="unum sm">${u}</span>${esc(T[u-1])}</label>`).join('')}</div>` : ''}
       <div class="ex-row">
-        <label>Problems <input type="number" id="ex-n" min="2" max="15" value="${EC.n}"></label>
+        ${EC.type === 'past' ? '' : `<label>Problems <input type="number" id="ex-n" min="2" max="15" value="${EC.n}"></label>`}
         <label>Minutes <input type="number" id="ex-min" min="5" max="240" step="5" value="${EC.min}" ${EC.timer?'':'disabled'}></label>
       </div>
       <label class="checks one"><input type="checkbox" id="ex-timer" ${EC.timer?'checked':''}> Timed (submits automatically when time runs out)</label>
-      <label class="checks one"><input type="checkbox" id="ex-unseen" ${EC.unseen?'checked':''}> Prefer problems I haven't tried</label>
+      ${EC.type === 'past' ? '' : `<label class="checks one"><input type="checkbox" id="ex-unseen" ${EC.unseen?'checked':''}> Prefer problems I haven't tried</label>`}
       <div class="ex-draw">
-        <div class="pop-head">This exam <button class="link" id="ex-regen">↻ Regenerate</button></div>
-        ${exDraft.length ? `<ol>${exDraft.map(id => { const u = UNIT.get(id).u; return `<li><span class="unum sm">${u}</span>${esc(unitName(u))}</li>`; }).join('')}</ol>` : '<p class="hint">No problems match. Pick at least one unit.</p>'}
+        <div class="pop-head">This exam ${EC.type === 'past' ? '' : '<button class="link" id="ex-regen">↻ Regenerate</button>'}</div>
+        ${exDraft.length ? `<ol>${exDraft.map(id => { const q = QBY.get(id), u = UNIT.get(id).u; return `<li>${EC.type === 'past' ? `<b>${q.whole ? 'Page' : 'Problem'} ${q.n}</b> · ` : ''}<span class="unum sm">${u}</span>${esc(unitName(u))}</li>`; }).join('')}</ol>` : '<p class="hint">No problems match. Pick at least one unit.</p>'}
       </div>
       <button class="btn primary big" id="ex-start" ${exDraft.length?'':'disabled'}>Start exam</button>
     </div>
     <div class="ex-col">
       <div class="pop-head">How often each unit appears on past finals</div>
       <div class="ex-dist">${units.map(u => `<div class="prow"><span><span class="unum sm">${u}</span>${esc(T[u-1])}</span><span class="pbar"><i style="width:${Math.round((sh[u]||0)/0.18*100)}%;background:var(--red)"></i></span><span>${Math.round((sh[u]||0)*100)}%</span></div>`).join('')}</div>
-      ${hist.length ? `<div class="pop-head" style="margin-top:18px">Recent practice exams</div><div class="ex-hist">${hist.map(h => `<div><span>${new Date(h.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span>${h.type === 'final' ? 'Final' : 'Midterm'} · ${h.n} problems</span><b>${Math.round(h.score*100)}%</b><span class="hint">${fmtT(h.used)}</span></div>`).join('')}</div>` : ''}
+      ${hist.length ? `<div class="pop-head" style="margin-top:18px">Recent practice exams</div><div class="ex-hist">${hist.map(h => `<div><span>${new Date(h.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span>${esc(h.title || (h.type === 'final' ? 'Final' : 'Midterm'))} · ${h.n} problems</span><b>${Math.round(h.score*100)}%</b><span class="hint">${fmtT(h.used)}</span></div>`).join('')}</div>` : ''}
     </div></div>`;
   const redraw = () => { exDraft = pickExam(); exSave(); renderExamSetup(); };
-  $('#ex-type').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t || t === EC.type) return; EC.type = t; EC.n = EXD[t].n; EC.min = EXD[t].min; redraw(); };
+  const pastMin = () => { const e = D.exams[EC.past]; EC.min = e && e.t === 'Final' ? 120 : 50; };
+  $('#ex-type').onclick = e => { const t = e.target.closest('button')?.dataset.t; if (!t || t === EC.type) return; EC.type = t;
+    if (t === 'past') { if (EC.past == null || !pastOf(EC.past)) EC.past = PAST[0].e; pastMin(); } else { EC.n = EXD[t].n; EC.min = EXD[t].min; } redraw(); };
+  if ($('#ex-past')) $('#ex-past').onchange = e => { EC.past = +e.target.value; pastMin(); redraw(); };
   if ($('#ex-units')) $('#ex-units').onchange = () => { EC.units = [...document.querySelectorAll('#ex-units input:checked')].map(i => +i.value); redraw(); };
-  $('#ex-n').onchange = e => { EC.n = Math.min(15, Math.max(2, +e.target.value || EC.n)); redraw(); };
+  if ($('#ex-n')) $('#ex-n').onchange = e => { EC.n = Math.min(15, Math.max(2, +e.target.value || EC.n)); redraw(); };
   $('#ex-min').onchange = e => { EC.min = Math.min(240, Math.max(5, +e.target.value || EC.min)); exSave(); };
   $('#ex-timer').onchange = e => { EC.timer = e.target.checked; exSave(); renderExamSetup(); };
-  $('#ex-unseen').onchange = e => { EC.unseen = e.target.checked; redraw(); };
-  $('#ex-regen').onclick = redraw;
+  if ($('#ex-unseen')) $('#ex-unseen').onchange = e => { EC.unseen = e.target.checked; redraw(); };
+  if ($('#ex-regen')) $('#ex-regen').onclick = redraw;
   $('#ex-start').onclick = () => {
-    EX = {type: EC.type, ids: exDraft, i: 0, start: Date.now(), dur: EC.timer ? EC.min * 60 : 0, flags: [], seen: [0], phase: 'taking', grades: {}};
+    EX = {type: EC.type, e: EC.type === 'past' ? EC.past : null, ids: exDraft, i: 0, start: Date.now(), dur: EC.timer ? EC.min * 60 : 0, flags: [], seen: [0], phase: 'taking', grades: {}};
     exDraft = null; exSave(); renderExam(); window.scrollTo(0, 0);
   };
 }
@@ -598,13 +618,13 @@ function exQuestion(q){
 function renderExamTaking(){
   const q = QBY.get(EX.ids[EX.i]), last = EX.i === EX.ids.length - 1, u = UNIT.get(q.id).u;
   $('#exam').innerHTML = `<div class="ex-bar">
-      <b>${EX.type === 'final' ? 'Practice final' : 'Practice midterm'}</b>${exNav('taking')}<span class="grow"></span>
+      <b>${esc(exTitle(EX))}</b>${exNav('taking')}<span class="grow"></span>
       ${EX.dur ? `<span class="ex-timer" id="ex-timer">${fmtT(EX.dur - (Date.now() - EX.start) / 1000)}</span>` : `<span class="ex-timer up" id="ex-timer">${fmtT((Date.now() - EX.start) / 1000)}</span>`}
       <button class="btn" id="ex-pause" title="Leave and come back later">Save &amp; exit</button>
       <button class="btn primary" id="ex-submit">Submit</button>
     </div>
     <div class="card ex-card">
-      <div class="qhead"><span class="unum">Problem ${EX.i + 1}</span><span class="tchip">Unit ${u}</span><span class="grow"></span>
+      <div class="qhead"><span class="unum">${EX.type === 'past' ? (q.whole ? 'Page ' : 'Problem ') + q.n : 'Problem ' + (EX.i + 1)}</span>${EX.type === 'past' ? '' : `<span class="tchip">Unit ${u}</span>`}<span class="grow"></span>
         <button class="btn ${EX.flags.includes(EX.i) ? 'flagged' : ''}" id="ex-flag">⚑ ${EX.flags.includes(EX.i) ? 'Flagged' : 'Flag for later'}</button></div>
       ${exQuestion(q)}
       <div class="actions"><button class="btn" id="ex-prev" ${EX.i ? '' : 'disabled'}>← Previous</button><span class="grow"></span>
@@ -664,7 +684,7 @@ function exGrade(s){
 function exRecordHistory(){
   if (EX.logged) return; EX.logged = true;
   const score = EX.ids.reduce((a, id) => a + EX.grades[id], 0) / EX.ids.length;
-  (S.examHist ||= []).push({at: Date.now(), type: EX.type, n: EX.ids.length, score, used: EX.used});
+  (S.examHist ||= []).push({at: Date.now(), type: EX.type, title: exTitle(EX), n: EX.ids.length, score, used: EX.used});
   S.examHist = S.examHist.slice(-30);
 }
 function renderExamResults(){
@@ -673,13 +693,13 @@ function renderExamResults(){
   const rows = [...byU].map(([u, ids]) => [u, ids, ids.reduce((a, id) => a + EX.grades[id], 0) / ids.length]).sort((a, b) => a[2] - b[2] || a[0] - b[0]);
   const weakest = rows[0], missed = EX.ids.filter(id => EX.grades[id] < 1);
   $('#exam').innerHTML = `<div class="ex-results card">
-    <div class="ex-score"><b>${Math.round(score * 100)}%</b><span>${EX.type === 'final' ? 'Practice final' : 'Practice midterm'} · ${EX.ids.length} problems · ${fmtT(EX.used)}${EX.dur ? ' of ' + fmtT(EX.dur) : ''}</span></div>
+    <div class="ex-score"><b>${Math.round(score * 100)}%</b><span>${esc(exTitle(EX))} · ${EX.ids.length} problems · ${fmtT(EX.used)}${EX.dur ? ' of ' + fmtT(EX.dur) : ''}</span></div>
     <div class="pop-head">By unit</div>
     ${rows.map(([u, ids, s]) => `<div class="prow"><span><span class="unum sm">${u}</span>${esc(unitName(u))} <span class="hint">(${ids.length})</span></span><span class="pbar"><i style="width:${Math.round(s*100)}%;background:${mcol(s)}"></i></span><span>${Math.round(s*100)}%</span></div>`).join('')}
     <div class="actions">
       ${weakest && weakest[2] < 1 ? `<button class="btn primary" id="ex-weak">Practice unit ${weakest[0]}: ${esc(unitName(weakest[0]))}</button>` : ''}
       ${missed.length ? `<button class="btn" id="ex-miss">Review the ${missed.length} I didn't fully get</button>` : ''}
-      <span class="grow"></span><button class="btn" id="ex-new">New practice exam</button></div></div>`;
+      <span class="grow"></span>${EX.type === 'past' ? `<a class="btn" href="${esc(D.exams[EX.e].url)}" target="_blank" rel="noopener">Original exam PDF ↗</a>${D.exams[EX.e].sol ? `<a class="btn" href="${esc(D.exams[EX.e].sol)}" target="_blank" rel="noopener">Official solutions ↗</a>` : ''}` : ''}<button class="btn" id="ex-new">New exam</button></div></div>`;
   if ($('#ex-weak')) $('#ex-weak').onclick = () => { const u = weakest[0]; const L = courseQs().filter(q => UNIT.get(q.id).u === u).sort((a, b) => UNIT.get(a.id).k - UNIT.get(b.id).k); practiceSet(L, 0, 'Unit ' + u, 'unit'); };
   if ($('#ex-miss')) $('#ex-miss').onclick = () => practiceSet(missed.map(id => QBY.get(id)), 0, 'practice exam', 'missed');
   $('#ex-new').onclick = () => { EX = null; exDraft = null; exSave(); renderExam(); };

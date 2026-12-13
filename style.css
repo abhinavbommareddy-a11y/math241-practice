@@ -256,3 +256,6 @@ body.focus .focus-bar{display:flex;position:fixed;top:0;left:0;right:0;z-index:1
 .ex-results .prow{grid-template-columns:1fr 160px 46px}
 body.examing .top .tabs,body.examing .top .ib,body.examing .foot{visibility:hidden}
 @media (max-width:860px){.ex-setup{grid-template-columns:1fr}.ex-bar{position:static}}
+
+.btn.take{padding:4px 10px;font-size:12.5px;background:var(--red);border-color:var(--red);color:#fff}
+#ex-type{flex-wrap:wrap}
