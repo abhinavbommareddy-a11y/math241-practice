@@ -37,6 +37,7 @@ const topicStats = (c, t) => {
 if (S.ui && !S.ui.unitOrder) { S.ui.order = 'unit'; S.ui.unitOrder = 1; }   // one-time switch to the new default order
 const U = Object.assign({course: Object.keys(D.courses)[0], mode:'standard', order:'unit', topics:null,
   types:['Midterm','Final'], y0:null, y1:null, cats:['hh','ch','cc','ha','none'], textOnly:false}, S.ui);
+if (!U.diff) U.diff = ['1','2','3','4'];
 const CATS = {hh:'Human work · human answer', ch:'Claude work · human answer', cc:'Claude work · Claude answer*', ha:'Human answer only', none:'No solution yet'};
 const catOf = q => q.cat || 'none';
 let askGrade = false, showList = !!S.ui.showList, showViz = true, reviewing = false, pool = [], idx = 0, cur = null, showSol = false, why = '', listLimit = 120, showScan = false;
@@ -70,6 +71,13 @@ function persistUI(){ S.ui = {course:U.course, mode:U.mode, order:U.order, topic
 
 /* ---------- filters ---------- */
 function courseQs(){ return D.q.filter(q => q.c === U.course); }
+const DBAND = d => d == null ? null : d <= 3 ? '1' : d <= 5 ? '2' : d <= 7 ? '3' : '4';
+const DNAME = {1:'Easy', 2:'Medium', 3:'Hard', 4:'Hardest'};
+function diffPill(q, sm){
+  if (q.df == null) return '';
+  const b = DBAND(q.df);
+  return `<span class="dpill d${b}${sm ? ' sm' : ''}" title="${esc(DNAME[b] + ' · ' + q.df + '/10' + (q.dr ? ': ' + q.dr : ''))}">${sm ? q.df : DNAME[b] + ' ' + q.df + '/10'}</span>`;
+}
 function filtered(){
   const tps = new Set(U.topics);
   return courseQs().filter(q => {
@@ -79,6 +87,7 @@ function filtered(){
     if (U.y1 && e.y > U.y1) return false;
     if (!U.cats.includes(catOf(q))) return false;
     if (U.textOnly && !q.qt) return false;
+    if (q.df != null && U.diff.length < 4 && !U.diff.includes(DBAND(q.df))) return false;
     return q.tp.some(t => tps.has(t));
   });
 }
@@ -91,6 +100,8 @@ let SEED = Math.floor(Math.random() * 1e5);
 function ordered(list){
   const k = q => D.exams[q.e];
   if (U.order === 'unit') return list.slice().sort((a,b) => (UNIT.get(a.id).u - UNIT.get(b.id).u) || (UNIT.get(a.id).k - UNIT.get(b.id).k));
+  if (U.order === 'hard') return list.slice().sort((a,b) => ((b.df ?? 0) - (a.df ?? 0)) || recency(a, b));
+  if (U.order === 'easy') return list.slice().sort((a,b) => ((a.df ?? 99) - (b.df ?? 99)) || recency(a, b));
   if (U.order === 'newest') return list.slice().sort(recency);
   if (U.order === 'oldest') return list.slice().sort((a,b) => recency(b, a));
   if (U.order === 'exam') return list.slice().sort((a,b) => (k(b).y - k(a).y) || a.e - b.e || a.n - b.n);
@@ -119,6 +130,7 @@ function renderFilters(){
   $('#f-y0').placeholder = Math.min(...ys); $('#f-y1').placeholder = Math.max(...ys);
   $('#f-y0').value = U.y0 || ''; $('#f-y1').value = U.y1 || '';
   document.querySelectorAll('#f-type input').forEach(i => i.checked = U.types.includes(i.value));
+  document.querySelectorAll('#f-diff input').forEach(i => i.checked = U.diff.includes(i.value));
   document.querySelectorAll('#f-cat input').forEach(i => i.checked = U.cats.includes(i.value));
   const cc = {}; for (const q of qs) cc[catOf(q)] = (cc[catOf(q)] || 0) + 1;
   document.querySelectorAll('#f-cat label').forEach(l => { const v = l.querySelector('input').value; let n = l.querySelector('.n'); if (!n) { n = document.createElement('span'); n.className = 'n'; l.append(n); } n.textContent = cc[v] || 0; });
@@ -133,9 +145,9 @@ function renderFilters(){
   const nc = U.cats.length;
   $('#c-cats').textContent = nc === 5 ? 'All answer types' : nc === 0 ? 'No answer types' : nc === 1 ? CATS[U.cats[0]].replace('*','') : `${nc} answer types`;
   $('#c-cats').parentElement.classList.toggle('on', nc !== 5 || U.textOnly);
-  const ord = {unit:'By unit', random:'Shuffled', newest:'Newest first', oldest:'Oldest first', exam:'By exam'}[U.order];
-  $('#c-more').textContent = U.mode === 'adaptive' ? 'Adaptive' : ord + (U.types.length < 2 ? ' · ' + U.types[0] + 's' : '') + (U.y0 || U.y1 ? ` · ${U.y0 || '…'}–${U.y1 || '…'}` : '');
-  $('#c-more').parentElement.classList.toggle('on', U.mode === 'adaptive' || U.order !== 'unit' || U.types.length < 2 || !!(U.y0 || U.y1));
+  const ord = {unit:'By unit', random:'Shuffled', newest:'Newest first', oldest:'Oldest first', exam:'By exam', hard:'Hardest first', easy:'Easiest first'}[U.order];
+  $('#c-more').textContent = U.mode === 'adaptive' ? 'Adaptive' : ord + (U.types.length < 2 ? ' · ' + U.types[0] + 's' : '') + (U.diff.length < 4 ? ' · ' + U.diff.map(b => DNAME[b]).join('/') : '') + (U.y0 || U.y1 ? ` · ${U.y0 || '…'}–${U.y1 || '…'}` : '');
+  $('#c-more').parentElement.classList.toggle('on', U.mode === 'adaptive' || U.order !== 'unit' || U.types.length < 2 || U.diff.length < 4 || !!(U.y0 || U.y1));
   $('#mode-hint').textContent = U.mode === 'adaptive'
     ? 'Picks questions from your weakest topics at a difficulty just above your level, and brings back ones you missed.'
     : 'Work through every question that matches your filters, in the order you choose.';
@@ -252,7 +264,7 @@ function renderCard(){
   el.innerHTML = `
     ${why ? `<div class="why">${why}</div>` : ''}
     <div class="qhead">
-      <span class="unum" title="Unit ${UNIT.get(cur.id).u}, question ${UNIT.get(cur.id).k} (newest first)">${num(cur)}</span>
+      <span class="unum" title="Unit ${UNIT.get(cur.id).u}, question ${UNIT.get(cur.id).k} (newest first)">${num(cur)}</span>${diffPill(cur)}
       <span class="where">${esc(examLabel(e))} · ${cur.whole ? 'Page ' + cur.n : 'Problem ' + cur.n}</span>
       <span class="tchip">${esc(cur.tp[0])}</span>
       ${cur.qflag ? `<span class="qflag" title="${esc(cur.qflag)}">* Questionable</span>` : ''}
@@ -332,7 +344,7 @@ function renderList(){
   const html = pool.slice(0, listLimit).map((q, i) => {
     const e = D.exams[q.e], g = lastGrade(q.id);
     const st = g === null ? '' : `<span class="st ${g===1?'g':g===0?'b':'m'}"></span>`;
-    return `<div class="qi ${cur && q.id===cur.id?'cur':''}" data-i="${i}"><b><span class="dot ${catOf(q)}"></span><span class="unum sm">${num(q)}</span>${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}${st}</b>${esc(q.tp.join(', '))}${q.qflag ? ' · <span class="qflag">* Questionable</span>' : ''}</div>`;
+    return `<div class="qi ${cur && q.id===cur.id?'cur':''}" data-i="${i}"><b><span class="dot ${catOf(q)}"></span><span class="unum sm">${num(q)}</span>${diffPill(q, true)}${esc(examLabel(e))} · ${q.whole?'Page':'Problem'} ${q.n}${st}</b>${esc(q.tp.join(', '))}${q.qflag ? ' · <span class="qflag">* Questionable</span>' : ''}</div>`;
   }).join('') + (pool.length > listLimit ? `<button class="btn ghost" id="q-more">Show ${Math.min(120, pool.length-listLimit)} more</button>` : '');
   $('#qlist').innerHTML = html;
   $('#qlist').querySelectorAll('.qi').forEach(d => d.onclick = () => { idx = +d.dataset.i; cur = pool[idx]; showSol = false; askGrade = false; renderCard(); renderList(); window.scrollTo({top:0,behavior:'smooth'}); });
@@ -729,6 +741,7 @@ $('#f-order').onchange = e => { U.order = e.target.value; rebuild(); };
 $('#f-topics').onchange = () => { U.topics = [...document.querySelectorAll('#f-topics input:checked')].map(i => i.value); rebuild(true); };
 $('#t-all').onclick = () => { U.topics = D.courses[U.course].topics.slice(); renderFilters(); rebuild(true); };
 $('#t-none').onclick = () => { U.topics = []; renderFilters(); rebuild(); };
+$('#f-diff').onchange = () => { U.diff = [...document.querySelectorAll('#f-diff input:checked')].map(i => i.value); rebuild(true); };
 $('#f-type').onchange = () => { U.types = [...document.querySelectorAll('#f-type input:checked')].map(i => i.value); rebuild(true); };
 $('#f-y0').onchange = e => { U.y0 = +e.target.value || null; rebuild(true); };
 $('#f-y1').onchange = e => { U.y1 = +e.target.value || null; rebuild(true); };

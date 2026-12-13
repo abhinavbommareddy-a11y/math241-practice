@@ -259,3 +259,13 @@ body.examing .top .tabs,body.examing .top .ib,body.examing .foot{visibility:hidd
 
 .btn.take{padding:4px 10px;font-size:12.5px;background:var(--red);border-color:var(--red);color:#fff}
 #ex-type{flex-wrap:wrap}
+
+/* difficulty */
+.dpill{display:inline-block;font:600 12px/1 var(--ui);padding:4px 8px;border-radius:7px;margin-right:6px;font-variant-numeric:tabular-nums;cursor:help}
+.dpill.sm{font-size:11px;padding:3px 6px;min-width:12px;text-align:center}
+.dpill.d1{color:#1e7a46;background:color-mix(in srgb,#1e9e5a 14%,transparent)}
+.dpill.d2{color:#8a6a00;background:color-mix(in srgb,#d4a400 18%,transparent)}
+.dpill.d3{color:#b4500e;background:color-mix(in srgb,#e8731a 16%,transparent)}
+.dpill.d4{color:#b3132b;background:color-mix(in srgb,#d81f3a 16%,transparent)}
+[data-theme=dark] .dpill.d1{color:#5fd497}[data-theme=dark] .dpill.d2{color:#f0cc4a}
+[data-theme=dark] .dpill.d3{color:#ff9d5c}[data-theme=dark] .dpill.d4{color:#ff6b80}

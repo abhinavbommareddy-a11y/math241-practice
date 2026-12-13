@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=STIX+Two+Text:ital,wght@0,400;0,600;1,400&family=Inter:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-<link rel="stylesheet" href="style.css?v=28">
+<link rel="stylesheet" href="style.css?v=30">
 </head>
 <body>
 <header class="top">
@@ -67,6 +67,8 @@
             <div class="pop-head">Order</div>
             <select id="f-order">
               <option value="unit">By unit, newest first</option>
+              <option value="hard">Hardest first</option>
+              <option value="easy">Easiest first</option>
               <option value="random">Shuffled</option>
               <option value="newest">Newest exams first</option>
               <option value="oldest">Oldest exams first</option>
@@ -77,6 +79,13 @@
           <div class="checks" id="f-type">
             <label><input type="checkbox" value="Midterm" checked> Midterms</label>
             <label><input type="checkbox" value="Final" checked> Finals</label>
+          </div>
+          <div class="pop-head">Difficulty</div>
+          <div class="checks" id="f-diff">
+            <label><input type="checkbox" value="1" checked> Easy (1–3)</label>
+            <label><input type="checkbox" value="2" checked> Medium (4–5)</label>
+            <label><input type="checkbox" value="3" checked> Hard (6–7)</label>
+            <label><input type="checkbox" value="4" checked> Hardest (8–10)</label>
           </div>
           <div class="pop-head">Years</div>
           <div class="range"><input type="number" id="f-y0" aria-label="From year"> – <input type="number" id="f-y1" aria-label="To year"></div>
@@ -140,7 +149,7 @@
 <div id="zoom" class="zoom" hidden><img alt=""></div>
 <div class="focus-bar"><span class="focus-hint"><span class="kbd">S</span> solution · <span class="kbd">V</span> visualize · <span class="kbd">→</span> next · <span class="kbd">1</span><span class="kbd">2</span><span class="kbd">3</span> grade · <span class="kbd">Esc</span> exit</span><button class="btn" id="b-focus-exit">✕ Exit</button></div>
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
-<script src="data/data.js?v=28"></script>
-<script src="app.js?v=28"></script>
+<script src="data/data.js?v=30"></script>
+<script src="app.js?v=30"></script>
 </body>
 </html>
