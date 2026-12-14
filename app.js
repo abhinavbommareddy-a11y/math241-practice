@@ -576,7 +576,8 @@ function renderExamSetup(){
   if (!EC.units) EC.units = [1, 2, 3, 5];
   if (!exDraft) exDraft = pickExam();
   const units = T.map((t, i) => i + 1).filter(u => !EX_SKIP.has(T[u - 1]));
-  const hist = (S.examHist || []).slice(-10).reverse();
+  const HALL = S.examHist || [], hist = HALL.map((h, i) => [h, i]).reverse();
+  const allMiss = exMissedAll();
   $('#exam').innerHTML = `<div class="ex-setup">
     <div class="ex-col">
       <h2>Practice exam</h2>
@@ -601,7 +602,9 @@ function renderExamSetup(){
     <div class="ex-col">
       <div class="pop-head">How often each unit appears on past finals</div>
       <div class="ex-dist">${units.map(u => `<div class="prow"><span><span class="unum sm">${u}</span>${esc(T[u-1])}</span><span class="pbar"><i style="width:${Math.round((sh[u]||0)/0.18*100)}%;background:var(--red)"></i></span><span>${Math.round((sh[u]||0)*100)}%</span></div>`).join('')}</div>
-      ${hist.length ? `<div class="pop-head" style="margin-top:18px">Recent practice exams</div><div class="ex-hist">${hist.map(h => `<div><span>${new Date(h.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span>${esc(h.title || (h.type === 'final' ? 'Final' : 'Midterm'))} · ${h.n} problems</span><b>${Math.round(h.score*100)}%</b><span class="hint">${fmtT(h.used)}</span></div>`).join('')}</div>` : ''}
+      ${hist.length ? `<div class="pop-head" style="margin-top:18px">Your past exams <span class="hint">(click one to see what you missed)</span></div>
+        ${allMiss.length ? `<button class="btn primary" id="ex-allmiss" style="margin:4px 0 10px">Practice every exam problem I missed (${allMiss.length})</button>` : ''}
+        <div class="ex-hist">${hist.map(([h, i]) => `<div class="hrow ${histOpen === i ? 'open' : ''}" data-h="${i}" role="button" tabindex="0"><span>${new Date(h.at).toLocaleDateString(undefined,{month:'short',day:'numeric'})}</span><span>${esc(h.title || (h.type === 'final' ? 'Final' : 'Midterm'))} · ${h.n} problems${h.g ? exHistCount(h) : ''}</span><b>${Math.round(h.score*100)}%</b><span class="hint">${fmtT(h.used)}</span></div>${histOpen === i ? exHistDetail(h, i) : ''}`).join('')}</div>` : ''}
     </div></div>`;
   const redraw = () => { exDraft = pickExam(); exSave(); renderExamSetup(); };
   const pastMin = () => { const e = D.exams[EC.past]; EC.min = e && e.t === 'Final' ? 120 : 50; };
@@ -613,6 +616,13 @@ function renderExamSetup(){
   $('#ex-min').onchange = e => { EC.min = Math.min(240, Math.max(5, +e.target.value || EC.min)); exSave(); };
   $('#ex-timer').onchange = e => { EC.timer = e.target.checked; exSave(); renderExamSetup(); };
   if ($('#ex-unseen')) $('#ex-unseen').onchange = e => { EC.unseen = e.target.checked; redraw(); };
+  if ($('#ex-allmiss')) $('#ex-allmiss').onclick = () => practiceSet(allMiss.map(id => QBY.get(id)), 0, 'all past exams', 'missed');
+  document.querySelectorAll('.ex-hist .hrow').forEach(r => { const go = () => { const i = +r.dataset.h; histOpen = histOpen === i ? null : i; renderExamSetup(); };
+    r.onclick = go; r.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } }; });
+  document.querySelectorAll('.hdet .qi').forEach(r => r.onclick = () => { const h = HALL[+r.dataset.h]; const L = exHistList(h, r.dataset.only === '1'); practiceSet(L.map(id => QBY.get(id)), +r.dataset.i, h.title || 'exam', 'missed'); });
+  document.querySelectorAll('.hdet [data-act]').forEach(b => b.onclick = () => { const h = HALL[+b.dataset.h];
+    if (b.dataset.act === 'miss') practiceSet(exHistList(h, true).map(id => QBY.get(id)), 0, h.title || 'exam', 'missed');
+    if (b.dataset.act === 'all') practiceSet(exHistList(h, false).map(id => QBY.get(id)), 0, h.title || 'exam', 'missed'); });
   if ($('#ex-regen')) $('#ex-regen').onclick = redraw;
   $('#ex-start').onclick = () => {
     EX = {type: EC.type, e: EC.type === 'past' ? EC.past : null, ids: exDraft, i: 0, start: Date.now(), dur: EC.timer ? EC.min * 60 : 0, flags: [], seen: [0], phase: 'taking', grades: {}};
@@ -693,11 +703,32 @@ function exGrade(s){
   if (nextUngraded >= 0) EX.i = nextUngraded;
   exSave(); renderExam(); window.scrollTo(0, 0);
 }
+let histOpen = null;
+const GLAB = g => g >= 1 ? '<span class="gmark ok">✓ Got it</span>' : g > 0 ? '<span class="gmark part">½ Partly</span>' : '<span class="gmark bad">✗ Missed</span>';
+function exHistList(h, onlyMissed){ return (h.ids || []).filter(id => QBY.has(id) && (!onlyMissed || h.g[id] < 1)); }
+function exMissedAll(){ // every problem not fully right on its most recent exam attempt
+  const last = new Map();
+  for (const h of S.examHist || []) if (h.g) for (const id of h.ids) if (QBY.has(id)) last.set(id, h.g[id]);
+  return [...last].filter(([, g]) => g < 1).map(([id]) => id);
+}
+function exHistCount(h){
+  const m = h.ids.filter(id => h.g[id] === 0).length, p = h.ids.filter(id => h.g[id] > 0 && h.g[id] < 1).length;
+  return m || p ? ' · <span class="hmiss">' + [m && m + ' missed', p && p + ' partly'].filter(Boolean).join(', ') + '</span>' : ' · <span class="hint">all right</span>';
+}
+function exHistDetail(h, i){
+  if (!h.g) return `<div class="hdet"><p class="hint">Problem-by-problem results weren't saved for this exam (it was taken before this feature). Exams you take from now on will show them here.</p></div>`;
+  const ids = exHistList(h, false), nm = ids.filter(id => h.g[id] < 1).length;
+  const nameOf = (id, k) => { const q = QBY.get(id), e = D.exams[q.e]; return h.type === 'past' ? `${q.whole ? 'Page' : 'Problem'} ${q.n}` : `${k + 1}. ${esc(examLabel(e))} · ${q.whole ? 'Page' : 'Problem'} ${q.n}`; };
+  return `<div class="hdet">
+    <div class="qlist">${ids.map((id, k) => `<div class="qi" data-h="${i}" data-i="${k}" data-only="0"><b>${GLAB(h.g[id])}<span class="unum sm">${num(QBY.get(id))}</span>${nameOf(id, k)}</b>${esc(QBY.get(id).tp[0])}</div>`).join('')}</div>
+    <div class="actions">${nm ? `<button class="btn primary" data-act="miss" data-h="${i}">Practice the ${nm} I missed</button>` : '<span class="hint">You got every problem on this exam.</span>'}<button class="btn" data-act="all" data-h="${i}">Redo all ${ids.length}</button>${h.type === 'past' && h.e != null && D.exams[h.e] ? `<span class="grow"></span><a class="btn" href="${esc(D.exams[h.e].url)}" target="_blank" rel="noopener">Exam PDF ↗</a>` : ''}</div>
+  </div>`;
+}
 function exRecordHistory(){
   if (EX.logged) return; EX.logged = true;
   const score = EX.ids.reduce((a, id) => a + EX.grades[id], 0) / EX.ids.length;
-  (S.examHist ||= []).push({at: Date.now(), type: EX.type, title: exTitle(EX), n: EX.ids.length, score, used: EX.used});
-  S.examHist = S.examHist.slice(-30);
+  (S.examHist ||= []).push({at: Date.now(), type: EX.type, title: exTitle(EX), n: EX.ids.length, score, used: EX.used, e: EX.e, ids: EX.ids.slice(), g: Object.assign({}, EX.grades)});
+  S.examHist = S.examHist.slice(-100);
 }
 function renderExamResults(){
   const score = EX.ids.reduce((a, id) => a + EX.grades[id], 0) / EX.ids.length;

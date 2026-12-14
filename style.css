@@ -236,7 +236,7 @@ body.focus .focus-bar{display:flex;position:fixed;top:0;left:0;right:0;z-index:1
 .btn:disabled{opacity:.45;cursor:not-allowed}
 .ex-dist .prow{grid-template-columns:1fr 110px 40px}
 .ex-hist{display:flex;flex-direction:column;gap:6px;font-size:13.5px}
-.ex-hist div{display:grid;grid-template-columns:60px 1fr 50px 60px;gap:8px;align-items:center}
+.ex-hist > .hrow{display:grid;grid-template-columns:60px 1fr 50px 60px;gap:8px;align-items:center}
 .ex-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:14px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:10px 14px;position:sticky;top:0;z-index:8}
 .ex-nav{display:flex;flex-wrap:wrap;gap:5px;margin-left:8px}
 .ex-dot{width:32px;height:32px;border-radius:8px;border:1px solid var(--btn-b);background:var(--btn);font-weight:600;font-size:13px;position:relative;padding:0}
@@ -269,3 +269,17 @@ body.examing .top .tabs,body.examing .top .ib,body.examing .foot{visibility:hidd
 .dpill.d4{color:#b3132b;background:color-mix(in srgb,#d81f3a 16%,transparent)}
 [data-theme=dark] .dpill.d1{color:#5fd497}[data-theme=dark] .dpill.d2{color:#f0cc4a}
 [data-theme=dark] .dpill.d3{color:#ff9d5c}[data-theme=dark] .dpill.d4{color:#ff6b80}
+
+/* past exam history review */
+.ex-hist .hrow{cursor:pointer;padding:6px 8px;border-radius:8px;border:1px solid transparent}
+.ex-hist .hrow:hover,.ex-hist .hrow:focus-visible{background:var(--chip)}
+.ex-hist .hrow.open{background:var(--chip);border-color:var(--line)}
+.ex-hist .hmiss{color:var(--red);font-weight:600}
+.ex-hist .hdet{display:block;padding:6px 4px 12px 8px}
+.hdet .qlist{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.hdet .qi{cursor:pointer}
+.gmark{display:inline-block;font:600 11.5px/1 var(--ui);padding:3px 7px;border-radius:6px;margin-right:6px}
+.gmark.ok{color:#1e7a46;background:color-mix(in srgb,#1e9e5a 14%,transparent)}
+.gmark.part{color:#8a6a00;background:color-mix(in srgb,#d4a400 18%,transparent)}
+.gmark.bad{color:#b3132b;background:color-mix(in srgb,#d81f3a 14%,transparent)}
+[data-theme=dark] .gmark.ok{color:#5fd497}[data-theme=dark] .gmark.part{color:#f0cc4a}[data-theme=dark] .gmark.bad{color:#ff6b80}
